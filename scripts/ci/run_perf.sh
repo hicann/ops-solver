@@ -26,7 +26,7 @@ if [ "$#" -gt 0 ]; then
 else
     RAW_OPS="${PERF_OPS:-sgeqrf xlarft sorgqr sormqr sgels cheevj}"
 fi
-OPS_STR=$(printf '%s' "${RAW_OPS}" | tr ',' ' ')
+OPS_STR=$(printf '%s' "${RAW_OPS}" | tr ',\r\n' ' ')
 read -r -a OPS <<< "${OPS_STR}"
 if [ "${#OPS[@]}" -eq 0 ]; then
     echo "[ERROR] no operators selected" >&2

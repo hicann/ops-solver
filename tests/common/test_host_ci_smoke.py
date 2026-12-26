@@ -658,6 +658,22 @@ def test_run_host_ut_collects_all_host_suites_without_python_files_filter(tmp_pa
     assert "tests/cholesky/test_runtime_failures.py" in doc
 
 
+@pytest.mark.parametrize("separator", [" ", ",", "\n", "\r\n"])
+def test_perf_checks_every_selected_operator(separator):
+    script = ROOT / "scripts/ci/run_perf.sh"
+    result = subprocess.run(
+        [_bash(), str(script)],
+        env=dict(os.environ, PERF_OPS=f"unknown_first{separator}unknown_second"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "[ERROR] unknown_first:" in result.stderr
+    assert "[ERROR] unknown_second:" in result.stderr
+    assert "[PASS] perf suite" not in result.stdout
+
+
 def test_selector_ignores_documentation_when_selecting_smoke():
     assert select_module.select_ops(["tests/common/README.md"], AVAILABLE) == (
         [],
