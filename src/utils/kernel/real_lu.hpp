@@ -13,6 +13,7 @@
 namespace RealLuKernel
 {
 using namespace AscendC;
+constexpr float MIN_NORMAL_FLOAT = 0x1p-126f;
 __aicore__ inline int Align(int n) { return (n + 7) / 8 * 8; }
 #if (__NPU_ARCH__ == 3510)
 constexpr DivConfig IEEE_DIVIDE = {DivAlgo::PRECISION_0ULP_FTZ_FALSE};
@@ -319,8 +320,30 @@ __aicore__ inline void UpdateColumn(LocalTensor<float> dst, LocalTensor<float> c
         saved[i - start] = dst.GetValue(i);
     }
     Fence<HardEvent::S_V>();
-    Axpy(dst[start], col[start], -coefficient, m - start);
-    Fence<HardEvent::V_S>();
+    // The default vector AXPY path flushes a subnormal product to zero on
+    // Ascend 950. Keep the IEEE product for tiny LU multipliers, otherwise
+    // an exactly representable update such as 2s - 0.5s becomes 2s.
+    float magnitude = coefficient < 0 ? -coefficient : coefficient;
+    bool productMayBeSubnormal = false;
+    if (magnitude != 0.0f) {
+        const float minColMagnitude = MIN_NORMAL_FLOAT / magnitude;
+        for (int i = start; i < m; ++i) {
+            float value = col.GetValue(i);
+            float colMagnitude = value < 0 ? -value : value;
+            if (colMagnitude != 0.0f && colMagnitude < minColMagnitude) {
+                productMayBeSubnormal = true;
+                break;
+            }
+        }
+    }
+    if (productMayBeSubnormal) {
+        for (int i = start; i < m; ++i) {
+            dst.SetValue(i, -coefficient * col.GetValue(i) + dst.GetValue(i));
+        }
+    } else {
+        Axpy(dst[start], col[start], -coefficient, m - start);
+    }
+    Fence<HardEvent::S_V>();
     for (int i = start; i <= k; ++i)
     {
         dst.SetValue(i, saved[i - start]);
