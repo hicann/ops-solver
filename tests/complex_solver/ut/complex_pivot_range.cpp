@@ -187,6 +187,34 @@ void CheckPivots(int& checks, int& failures)
     }
 }
 
+void CheckNanPivots(int& checks, int& failures)
+{
+    constexpr int n = 4, column = 2;
+    aclFloatComplex shared[20]{};
+    LaneMatrix<4> values{shared + column};
+    for (int i = 0; i < n; ++i) values.Set(i, {i < column ? 1.f : std::numeric_limits<float>::quiet_NaN(), 0});
+    int reg = 0, direct = 0;
+    std::vector<std::thread> workers;
+    for (int lane = 0; lane < 32; ++lane)
+        workers.emplace_back(
+            [&, lane]
+            {
+                threadIdx.x = lane;
+                LaneMatrix<4> matrix{shared + lane % 4};
+                RegisterMatrix<4> row;
+                row.Set(column, values.Get(lane % 4));
+                int p = RegisterPivot<4>(matrix, n, column, lane % 4);
+                if (lane == 0) reg = p;
+                p = DirectRowPivot<4>(row, column, n, lane % 4);
+                if (lane == 0) direct = p;
+            });
+    for (auto& t : workers) t.join();
+    checks += 2;
+    failures += (reg != column) + (direct != column);
+    if (reg != column || direct != column)
+        printf("NaN pivot expected=%d RegisterPivot=%d DirectRowPivot=%d\n", column, reg, direct);
+}
+
 void CheckFactorization(int& checks, int& failures)
 {
     for (int e : {4, 126, 127})
@@ -221,6 +249,7 @@ int main()
     int failures = 0, checks = 0;
     pthread_barrier_init(&barrier, nullptr, 32);
     CheckPivots(checks, failures);
+    CheckNanPivots(checks, failures);
     CheckFactorization(checks, failures);
     pthread_barrier_destroy(&barrier);
     printf("pivot checks=%d failures=%d; five production paths with CPU thread exchange only\n", checks, failures);

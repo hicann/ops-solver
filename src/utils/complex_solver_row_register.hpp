@@ -182,7 +182,7 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline int DirectRowPi
 {
     auto value = matrix.Get(column);
     uint32_t score = lane >= column && lane < n ? PivotScore(value) : 0U;
-    int row = lane;
+    int row = lane >= column && lane < n ? lane : n;
     for (int offset = Width / 2; offset > 0; offset /= 2)
     {
         uint32_t other = asc_shfl_down(score, offset, Width);
