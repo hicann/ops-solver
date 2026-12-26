@@ -399,8 +399,12 @@ def test_document_only_changes_skip_device_smoke(tmp_path):
 def test_relative_filelist_from_caller_directory(tmp_path):
     filelist = tmp_path / "changes.txt"
     filelist.write_text("docs/QUICKSTART.md\n", encoding="utf-8")
+    python = tmp_path / "local python"
+    python.write_bytes(b'#!/bin/sh\nexec "$TEST_PYTHON" "$@"\n')
+    python.chmod(0o700)
     result = subprocess.run(
         [_bash(), ROOT / "scripts/ci/run_smoke.sh", filelist.name],
+        env=dict(os.environ, PYTHON="./local python", TEST_PYTHON=sys.executable),
         cwd=tmp_path,
         capture_output=True,
         text=True,

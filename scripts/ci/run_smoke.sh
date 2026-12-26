@@ -13,8 +13,13 @@ ROOT_PATH=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 if [ "$#" -eq 1 ] && [ "$1" != all ] && [ -f "$1" ]; then
     set -- "$(realpath -- "$1")"
 fi
-cd "${ROOT_PATH}"
 PYTHON_BIN=${PYTHON:-python3}
+# Resolve relative interpreter paths from the caller before switching to the repo root.
+case "$PYTHON_BIN" in
+    /*|[a-zA-Z]:/*) ;;
+    */*) PYTHON_BIN="$PWD/$PYTHON_BIN" ;;
+esac
+cd "${ROOT_PATH}"
 SOC_VERSION=${SOC_VERSION:-ascend910b}
 DEVICE_ID=${NPU_DEVICE_ID:-${DEVICE_ID:-0}}
 SMOKE_TIMEOUT_SECONDS=${SMOKE_TIMEOUT_SECONDS:-2340}
