@@ -122,10 +122,24 @@ LuResidual<T> LuReconstructionResidual(const std::vector<T>& a, const std::vecto
         throw std::invalid_argument("LuReconstructionResidual: argument sizes do not match the dimensions");
     }
     // 先按主元对 A 做行交换，得到 P·A；再逐列减去 L·U。
-    const std::vector<PromotedT<T>> pa = detail::ApplyRowSwaps<T>(a, ipiv, m, n);
-    const std::vector<PromotedT<T>> residual = detail::LuReconstructionError<T>(pa, lu, m, n);
+    auto pa = detail::ApplyRowSwaps<T>(a, ipiv, m, n);
+    auto residual = detail::LuReconstructionError<T>(pa, lu, m, n);
+    // 同步缩放两侧，避免列和溢出或极小矩阵的归一化分母下溢。
+    double scale = 0.0;
+    for (const auto& value : pa)
+    {
+        scale = std::max({scale, std::abs(std::real(value)), std::abs(std::imag(value))});
+    }
+    if (scale > 0.0 && std::isfinite(scale))
+    {
+        for (std::size_t i = 0; i < pa.size(); ++i)
+        {
+            pa[i] /= scale;
+            residual[i] /= scale;
+        }
+    }
     const double residualNorm = PromotedOneNorm(residual, m, n, m);
-    const double aNorm = OneNorm<T>(a, m, n, m);
+    const double aNorm = PromotedOneNorm(pa, m, n, m);
     const double eps = static_cast<double>(std::numeric_limits<typename TypeTraits<T>::Real>::epsilon());
     LuResidual<T> result{};
     if (aNorm == 0.0)

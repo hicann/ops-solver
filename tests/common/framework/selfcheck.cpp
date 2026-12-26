@@ -155,6 +155,21 @@ void CheckAllCases()
     CheckResidualRejectsNan<T>();
 }
 
+template <typename T>
+void CheckResidualAtExtremeScales()
+{
+    using namespace solver_test;
+    const std::vector<T> tiny = {T{std::ldexp(1.0, -1023)}};
+    const auto exact = checks::LuReconstructionResidual(tiny, tiny, {1}, 1, 1);
+    Check(exact.passed && exact.value == 0.0, "tiny exact LU", "unexpected residual");
+
+    const std::vector<T> large(2, T{std::ldexp(1.0, 1023)});
+    auto lu = reference::Getrf(large, 2, 1);
+    lu.factors[1] = T{0.5};
+    const auto bad = checks::LuReconstructionResidual(large, lu.factors, lu.ipiv, 2, 1);
+    Check(!bad.passed && std::isfinite(bad.value), "large corrupt LU", "expected a finite failing residual");
+}
+
 // zeroColumn 越界时必须报错，不能悄悄生成一个没有零列的普通矩阵。
 void CheckZeroColumnRange()
 {
@@ -226,6 +241,8 @@ int main()
     CheckAllCases<double>();
     CheckAllCases<std::complex<float>>();
     CheckAllCases<std::complex<double>>();
+    CheckResidualAtExtremeScales<double>();
+    CheckResidualAtExtremeScales<std::complex<double>>();
     CheckZeroColumnRange();
     CheckSvdReference<float>("float32");
     CheckSvdReference<std::complex<float>>("complex64");
