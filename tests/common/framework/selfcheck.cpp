@@ -191,7 +191,7 @@ void CheckSvdReference(const std::string& prefix)
 {
     using namespace solver_test;
     const std::string tag = prefix + " xGESVD reference ";
-    for (const auto& shape : {std::pair<std::size_t, std::size_t>{5, 3}, {3, 5}, {4, 4}})
+    for (const auto& shape : {std::pair<std::size_t, std::size_t>{5, 3}, {3, 5}, {4, 4}, {0, 3}, {3, 0}, {0, 0}})
     {
         const std::size_t m = shape.first;
         const std::size_t n = shape.second;

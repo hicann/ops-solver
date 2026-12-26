@@ -204,6 +204,24 @@ static void CopySvdVectors(SvdReference<T>& result, const std::vector<T>& uWork,
 }
 
 template <typename T>
+static SvdReference<T> EmptySvd(std::size_t m, std::size_t n, bool full)
+{
+    SvdReference<T> result;
+    // LAPACK 对空矩阵直接返回，完整向量模式的非空侧仍需一组正交基。
+    if (full)
+    {
+        auto& basis = m == 0 ? result.v : result.u;
+        const std::size_t order = std::max(m, n);
+        basis.assign(order * order, T{});
+        for (std::size_t i = 0; i < order; ++i)
+        {
+            basis[i * order + i] = T{1};
+        }
+    }
+    return result;
+}
+
+template <typename T>
 SvdReference<T> Gesvd(const std::vector<T>& a, std::size_t m, std::size_t n, SvdJob job)
 {
     if (a.size() != m * n)
@@ -211,11 +229,16 @@ SvdReference<T> Gesvd(const std::vector<T>& a, std::size_t m, std::size_t n, Svd
         throw std::invalid_argument("Gesvd: matrix size does not match its dimensions");
     }
     using Real = typename TypeTraits<T>::Real;
-    SvdReference<T> result;
     const std::size_t k = std::min(m, n);
-    result.s.assign(k, Real{0});
-
     const bool full = job == SvdJob::kFullVectors;
+    const int rows = ToLapackInt(m);
+    const int cols = ToLapackInt(n);
+    if (k == 0)
+    {
+        return EmptySvd<T>(m, n, full);
+    }
+    SvdReference<T> result;
+    result.s.assign(k, Real{0});
     const bool vectors = job != SvdJob::kNoVectors;
     const char mode = full ? 'A' : (vectors ? 'S' : 'N');
     const std::size_t uCols = full ? m : (vectors ? k : 0);
@@ -230,8 +253,6 @@ SvdReference<T> Gesvd(const std::vector<T>& a, std::size_t m, std::size_t n, Svd
     std::vector<T> vtWork(static_cast<std::size_t>(ldvt) * (n > 0 ? n : 1), T{});
     std::vector<Real> rwork(std::max<std::size_t>(5 * k, 1), Real{0});
 
-    const int rows = ToLapackInt(m);
-    const int cols = ToLapackInt(n);
     using Caller = SvdCaller<T>;
     // 先做 lwork = -1 的工作区查询，再按 LAPACK 建议的大小分配并真正执行。
     T workQuery{};
