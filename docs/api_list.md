@@ -351,6 +351,14 @@ ops-solver提供类似cuSolver风格的C API接口，通过handle管理上下文
 | [aclsolverCmatinvBatched](zh/cmatinv_batched.md) | 原始复数小矩阵直接批量求逆，n≤32、`0≤batchSize≤10000000`，Device指针数组 |
 | [aclsolverCgetriBatched](zh/cgetri_batched.md) | 从LU及主元批量求逆，Device指针数组 |
 | [aclsolverCheevj](zh/cheevj.md) | 单精度复数Hermitian矩阵特征值分解 |
+| [aclsolverDnSgesvdj_bufferSize](zh/gesvdj.md) | 实数Jacobi SVD工作区查询，返回FLOAT32元素数（Ascend 950） |
+| [aclsolverDnSgesvdj](zh/gesvdj.md) | 实数矩阵Jacobi SVD，支持jobz/econ，返回V（Ascend 950） |
+| [aclsolverDnCgesvdj_bufferSize](zh/gesvdj.md) | 复数Jacobi SVD工作区查询，返回COMPLEX64元素数（Ascend 950） |
+| [aclsolverDnCgesvdj](zh/gesvdj.md) | 复数矩阵Jacobi SVD，实数奇异值降序，返回V（Ascend 950） |
+| [aclsolverDnSgesvdjBatched_bufferSize](zh/gesvdj_batched.md) | 实数连续批Jacobi SVD总工作区查询，m、n均不超过32（Ascend 950） |
+| [aclsolverDnSgesvdjBatched](zh/gesvdj_batched.md) | 实数连续批Jacobi SVD，全尺寸U/V，逐批info（Ascend 950） |
+| [aclsolverDnCgesvdjBatched_bufferSize](zh/gesvdj_batched.md) | 复数连续批Jacobi SVD总工作区查询，m、n均不超过32（Ascend 950） |
+| [aclsolverDnCgesvdjBatched](zh/gesvdj_batched.md) | 复数连续批Jacobi SVD，支持sortEig，逐批info（Ascend 950） |
 | [aclsolverCgeqrf](zh/cgeqrf.md) / [aclsolverCgeqrf_bufferSize](zh/cgeqrf.md) | 950 复数 QR 分解及工作区查询（C 接口） |
 | [aclsolverCungqr](zh/cungqr.md) / [aclsolverCungqr_bufferSize](zh/cungqr.md) | 显式 Q 构造及工作区查询 |
 | [aclsolverCunmqr](zh/cunmqr.md) / [aclsolverCunmqr_bufferSize](zh/cunmqr.md) | 酉变换及工作区查询 |

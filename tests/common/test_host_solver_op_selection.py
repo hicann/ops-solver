@@ -193,16 +193,26 @@ def test_jacobi_info_is_shared_only_by_its_solvers(
 
 
 @pytest.mark.parametrize(
-    "ops", ["sgesvdj", "sgesvdj_batched", "syevj", "sgesvdj;syevj", "sgesvdj;sgesvdj_batched"]
+    "ops",
+    [
+        "sgesvdj",
+        "cgesvdj",
+        "sgesvdj_batched",
+        "cgesvdj_batched",
+        "syevj",
+        "cgesvdj;syevj",
+        "sgesvdj;cgesvdj;sgesvdj_batched;cgesvdj_batched",
+    ],
 )
 def test_jacobi_info_families_are_independent(tmp_path, cmake_binary, ops, solver_tree):
-    for op in ("sgesvdj", "sgesvdj_batched", "syevj", "utils/jacobi", "utils/gesvdj"):
+    gesvdj_ops = {"sgesvdj", "cgesvdj", "sgesvdj_batched", "cgesvdj_batched"}
+    for op in (*gesvdj_ops, "syevj", "utils/jacobi", "utils/gesvdj"):
         directory = solver_tree / "src" / op
         directory.mkdir(parents=True)
         (directory / "source.cpp").touch()
     sources = select(tmp_path, cmake_binary, ops, root=solver_tree)
     selected = set(ops.split(";"))
-    assert ("utils/gesvdj/source.cpp" in sources) == bool(selected & {"sgesvdj", "sgesvdj_batched"})
+    assert ("utils/gesvdj/source.cpp" in sources) == bool(selected & gesvdj_ops)
     assert ("utils/jacobi/source.cpp" in sources) == ("syevj" in selected)
 
 

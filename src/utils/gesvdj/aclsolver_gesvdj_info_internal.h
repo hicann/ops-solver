@@ -32,4 +32,18 @@ struct aclsolverGesvdjInfo
         double residual = 0;
         int sweeps = 0;
     } result;
+
+    void RecordResult(double residualValue, int executedSweeps)
+    {
+        result.residual = residualValue;
+        result.sweeps = executedSweeps;
+        result.state = State::Single;
+    }
+
+    void RecordBatched()
+    {
+        result.residual = 0;
+        result.sweeps = 0;
+        result.state = State::Batched;
+    }
 };

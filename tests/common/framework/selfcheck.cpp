@@ -26,6 +26,7 @@
 #include "solver_test/framework.h"
 #include "solver_test/lapack_reference.h"
 #include "solver_test/lu_checks.h"
+#include "solver_test/svd_checks.h"
 
 namespace
 {
@@ -168,6 +169,47 @@ void CheckZeroColumnRange()
     }
     Check(rejected, "zero column index out of range is rejected", "no exception was thrown");
 }
+
+// 验证 xGESVD 参考封装：奇异值降序且与向量模式无关，U/V（而非 VT/VH）满足半酉性与 A = U·Σ·V^H。
+template <typename T>
+void CheckSvdReference(const std::string& prefix)
+{
+    using namespace solver_test;
+    const std::string tag = prefix + " xGESVD reference ";
+    for (const auto& shape : {std::pair<std::size_t, std::size_t>{5, 3}, {3, 5}, {4, 4}})
+    {
+        const std::size_t m = shape.first;
+        const std::size_t n = shape.second;
+        const std::vector<T> a = GenerateMatrix<T>(MatrixKind::kRandom, m, n, 900U + m * 17U + n);
+        const auto full = reference::Gesvd<T>(a, m, n, reference::SvdJob::kFullVectors);
+        const auto econ = reference::Gesvd<T>(a, m, n, reference::SvdJob::kEconomyVectors);
+        const auto valuesOnly = reference::Gesvd<T>(a, m, n, reference::SvdJob::kNoVectors);
+        const std::string dimTag = tag + std::to_string(m) + "x" + std::to_string(n);
+        Check(full.info == 0 && econ.info == 0 && valuesOnly.info == 0, dimTag + " info", "nonzero info");
+        auto closeS =
+            [](const std::vector<typename TypeTraits<T>::Real>& x, const std::vector<typename TypeTraits<T>::Real>& y)
+        {
+            for (std::size_t i = 0; i < x.size(); ++i)
+            {
+                if (std::abs(x[i] - y[i]) > 1e-4 * (1.0 + y[i])) return false;
+            }
+            return x.size() == y.size();
+        };
+        Check(closeS(full.s, valuesOnly.s) && closeS(econ.s, valuesOnly.s), dimTag + " S consistent across jobs",
+              "S differs beyond rounding");
+        Check(checks::IsDescendingSingularValues(valuesOnly.s), dimTag + " S descending", "not descending");
+        const std::size_t k = std::min(m, n);
+        Check(full.u.size() == m * m && full.v.size() == n * n && econ.u.size() == m * k && econ.v.size() == n * k &&
+                  valuesOnly.u.empty() && valuesOnly.v.empty(),
+              dimTag + " U/V shapes", "unexpected U/V sizes");
+        Check(checks::UnitarityDefect(full.u, m, m, m) < 1e-4 && checks::UnitarityDefect(full.v, n, n, n) < 1e-4 &&
+                  checks::UnitarityDefect(econ.u, m, m, k) < 1e-4 && checks::UnitarityDefect(econ.v, n, n, k) < 1e-4,
+              dimTag + " U/V orthonormality", "unitarity defect too large");
+        Check(checks::ReconstructionRelativeError(a, m, m, n, full.u, m, full.s, full.v, n) < 1e-4 &&
+                  checks::ReconstructionRelativeError(a, m, m, n, econ.u, m, econ.s, econ.v, n) < 1e-4,
+              dimTag + " A = U S V^H", "reconstruction error too large");
+    }
+}
 }  // namespace
 
 int main()
@@ -185,6 +227,8 @@ int main()
     CheckAllCases<std::complex<float>>();
     CheckAllCases<std::complex<double>>();
     CheckZeroColumnRange();
+    CheckSvdReference<float>("float32");
+    CheckSvdReference<std::complex<float>>("complex64");
 
     std::cout << "SELFCHECK checks=" << g_checks << " failures=" << g_failures << "\n";
     return g_failures == 0 ? 0 : 1;

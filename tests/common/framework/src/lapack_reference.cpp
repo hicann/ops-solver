@@ -43,6 +43,11 @@ extern "C"
     void dgetrf_(const int* m, const int* n, double* a, const int* lda, int* ipiv, int* info);
     void cgetrf_(const int* m, const int* n, ComplexFloat* a, const int* lda, int* ipiv, int* info);
     void zgetrf_(const int* m, const int* n, ComplexDouble* a, const int* lda, int* ipiv, int* info);
+    void sgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n, float* a, const int* lda, float* s,
+                 float* u, const int* ldu, float* vt, const int* ldvt, float* work, const int* lwork, int* info);
+    void cgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n, ComplexFloat* a, const int* lda,
+                 float* s, ComplexFloat* u, const int* ldu, ComplexFloat* vt, const int* ldvt, ComplexFloat* work,
+                 const int* lwork, float* rwork, int* info);
     void ilaver_(int* major, int* minor, int* patch);
 }
 
@@ -88,6 +93,38 @@ int ToLapackInt(std::size_t value)
     }
     return static_cast<int>(value);
 }
+
+template <typename T>
+struct SvdCaller;
+
+template <>
+struct SvdCaller<float>
+{
+    static void Call(char jobu, char jobvt, int m, int n, float* a, int lda, float* s, float* u, int ldu, float* vt,
+                     int ldvt, float* work, int lwork, float*, int* info)
+    {
+        sgesvd_(&jobu, &jobvt, &m, &n, a, &lda, s, u, &ldu, vt, &ldvt, work, &lwork, info);
+    }
+};
+
+template <>
+struct SvdCaller<std::complex<float>>
+{
+    static void Call(char jobu, char jobvt, int m, int n, std::complex<float>* a, int lda, float* s,
+                     std::complex<float>* u, int ldu, std::complex<float>* vt, int ldvt, std::complex<float>* work,
+                     int lwork, float* rwork, int* info)
+    {
+        cgesvd_(&jobu, &jobvt, &m, &n, reinterpret_cast<ComplexFloat*>(a), &lda, s, reinterpret_cast<ComplexFloat*>(u),
+                &ldu, reinterpret_cast<ComplexFloat*>(vt), &ldvt, reinterpret_cast<ComplexFloat*>(work), &lwork, rwork,
+                info);
+    }
+};
+
+float ConjugateValue(float value) { return value; }
+std::complex<float> ConjugateValue(const std::complex<float>& value) { return std::conj(value); }
+
+float WorkRealPart(float value) { return value; }
+float WorkRealPart(const std::complex<float>& value) { return value.real(); }
 }  // namespace
 
 namespace solver_test::reference
@@ -141,4 +178,85 @@ template LuReference<std::complex<float>> Getrf<std::complex<float>>(const std::
                                                                      std::size_t, std::size_t);
 template LuReference<std::complex<double>> Getrf<std::complex<double>>(const std::vector<std::complex<double>>&,
                                                                        std::size_t, std::size_t);
+
+template <typename T>
+static void CopySvdVectors(SvdReference<T>& result, const std::vector<T>& uWork, const std::vector<T>& vtWork,
+                           std::size_t m, std::size_t n, std::size_t uCols, std::size_t vCols, int ldu, int ldvt)
+{
+    // 结果矩阵按紧凑列主序存放（前导维分别为 m 与 n），便于与设备输出逐列对照。
+    result.u.assign(m * uCols, T{});
+    for (std::size_t col = 0; col < uCols; ++col)
+    {
+        for (std::size_t row = 0; row < m; ++row)
+        {
+            result.u[row + m * col] = uWork[row + static_cast<std::size_t>(ldu) * col];
+        }
+    }
+    // LAPACK 的 VT/VH 是 vCols×n（前导维 ldvt），V(c, r) = conj(VT(r, c))，即 V = (VT)^H。
+    result.v.assign(n * vCols, T{});
+    for (std::size_t col = 0; col < vCols; ++col)
+    {
+        for (std::size_t row = 0; row < n; ++row)
+        {
+            result.v[row + n * col] = ConjugateValue(vtWork[col + static_cast<std::size_t>(ldvt) * row]);
+        }
+    }
+}
+
+template <typename T>
+SvdReference<T> Gesvd(const std::vector<T>& a, std::size_t m, std::size_t n, SvdJob job)
+{
+    if (a.size() != m * n)
+    {
+        throw std::invalid_argument("Gesvd: matrix size does not match its dimensions");
+    }
+    using Real = typename TypeTraits<T>::Real;
+    SvdReference<T> result;
+    const std::size_t k = std::min(m, n);
+    result.s.assign(k, Real{0});
+
+    const bool full = job == SvdJob::kFullVectors;
+    const bool vectors = job != SvdJob::kNoVectors;
+    const char mode = full ? 'A' : (vectors ? 'S' : 'N');
+    const std::size_t uCols = full ? m : (vectors ? k : 0);
+    const std::size_t vCols = full ? n : (vectors ? k : 0);
+    std::vector<T> aWork(a);
+    std::vector<Real> sWork(std::max<std::size_t>(k, 1), Real{0});
+    // LAPACK 要求 ldu >= 1，jobu != 'N' 时 ldu >= m；ldvt 的下限同理（'A' 时为 n，'S' 时为 min(m,n)）。
+    const int lda = ToLapackInt(m > 0 ? m : 1);
+    const int ldu = vectors ? lda : 1;
+    const int ldvt = ToLapackInt(std::max<std::size_t>(1, vCols));
+    std::vector<T> uWork(static_cast<std::size_t>(ldu) * (uCols > 0 ? uCols : 1), T{});
+    std::vector<T> vtWork(static_cast<std::size_t>(ldvt) * (n > 0 ? n : 1), T{});
+    std::vector<Real> rwork(std::max<std::size_t>(5 * k, 1), Real{0});
+
+    const int rows = ToLapackInt(m);
+    const int cols = ToLapackInt(n);
+    using Caller = SvdCaller<T>;
+    // 先做 lwork = -1 的工作区查询，再按 LAPACK 建议的大小分配并真正执行。
+    T workQuery{};
+    int querySize = -1;
+    Caller::Call(mode, mode, rows, cols, aWork.data(), lda, sWork.data(), uWork.data(), ldu, vtWork.data(), ldvt,
+                 &workQuery, querySize, rwork.data(), &result.info);
+    if (result.info != 0)
+    {
+        return result;
+    }
+    const int lwork = std::max(1, static_cast<int>(WorkRealPart(workQuery) + 0.5));
+    std::vector<T> work(static_cast<std::size_t>(lwork), T{});
+    aWork = a;
+    Caller::Call(mode, mode, rows, cols, aWork.data(), lda, sWork.data(), uWork.data(), ldu, vtWork.data(), ldvt,
+                 work.data(), lwork, rwork.data(), &result.info);
+
+    std::copy_n(sWork.begin(), k, result.s.begin());
+    if (vectors)
+    {
+        CopySvdVectors(result, uWork, vtWork, m, n, uCols, vCols, ldu, ldvt);
+    }
+    return result;
+}
+
+template SvdReference<float> Gesvd<float>(const std::vector<float>&, std::size_t, std::size_t, SvdJob);
+template SvdReference<std::complex<float>> Gesvd<std::complex<float>>(const std::vector<std::complex<float>>&,
+                                                                      std::size_t, std::size_t, SvdJob);
 }  // namespace solver_test::reference

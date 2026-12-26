@@ -120,6 +120,25 @@ def test_shared_qr_headers_cover_their_source_consumers():
         assert operators <= set(selected), header
 
 
+def test_gesvdj_shared_headers_select_their_consumers():
+    ops = {"sgesvdj", "cgesvdj", "sgesvdj_batched", "cgesvdj_batched"}
+    shared = ROOT / "src/sgesvdj/arch35"
+    available = select_module.discover_ops(ROOT)
+    for op in ops - {"sgesvdj"}:
+        dependencies = kernel_include_closure(ROOT / "src" / op / "arch35")
+        headers = {
+            path.relative_to(ROOT).as_posix()
+            for path in dependencies
+            if shared in path.parents
+        }
+        assert headers == select_module.GESVDJ_SHARED_HEADERS, op
+    for header in select_module.GESVDJ_SHARED_HEADERS:
+        assert select_module.select_ops([header], available) == (sorted(ops), "selected")
+    for op in ops:
+        private = f"src/{op}/arch35/{op}_kernel.cpp"
+        assert select_module.select_ops([private], available) == ([op], "selected")
+
+
 def test_complex_qr_shared_headers_select_their_consumers():
     ops = {"ccgels", "cgeqrf", "cungqr", "cunmqr"}
     consumers = {}

@@ -46,6 +46,13 @@ CGETRI_KERNEL_SOURCES = {
     "src/cgetri/cgetri_kernel.cpp",
     "src/cgetri/cgetri_blocked_kernel.cpp",
 }
+GESVDJ_OPS = {"sgesvdj", "cgesvdj", "sgesvdj_batched", "cgesvdj_batched"}
+GESVDJ_SHARED_HEADERS = {
+    "src/sgesvdj/arch35/gesvdj_host.h",
+    "src/sgesvdj/arch35/gesvdj_launch.h",
+    "src/sgesvdj/arch35/gesvdj_kernel.inc",
+    "src/sgesvdj/arch35/gesvdj_device.h",
+}
 REAL_QR_MIX_OPS = {"sgels", "sgeqrf", "sorgqr", "sormqr", "xlarft"}
 # The five MIX kernels include mix_common.hpp and its three local headers.
 REAL_QR_MIX_HEADERS = {
@@ -118,6 +125,8 @@ def _add_source_consumers(
         path.startswith("src/cgetrf/") for path in paths
     ):
         selected.add("complex_solver")
+    if GESVDJ_SHARED_HEADERS.intersection(paths):
+        selected.update(GESVDJ_OPS & available)
     if REAL_QR_MIX_HEADERS.intersection(paths):
         selected.update(REAL_QR_MIX_OPS & available)
     for source in CHOLESKY_CONSUMERS.keys() & set(paths):

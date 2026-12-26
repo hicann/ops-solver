@@ -17,6 +17,18 @@ set_source_files_properties(
     "${CMAKE_CURRENT_LIST_DIR}/gesvdj/aclsolver_gesvdj_info.cpp"
     PROPERTIES LANGUAGE CXX)
 
+if(SOLVER_GESVDJ_DIRS AND NOT "arch35" IN_LIST SOC_ARCH_DIRS)
+    # Keep the Jacobi SVD C ABI linkable on other SoCs without compiling arch35 kernels.
+    target_include_directories(${OPS_SOLVER} PRIVATE ${ASCEND_CANN_PACKAGE_PATH}/include)
+    set(GESVDJ_UNSUPPORTED_SOURCES "")
+    foreach(op IN LISTS SOLVER_GESVDJ_DIRS)
+        list(APPEND GESVDJ_UNSUPPORTED_SOURCES
+            "${CMAKE_CURRENT_LIST_DIR}/../${op}/${op}_unsupported.cpp")
+    endforeach()
+    list(APPEND ALL_SOLVER_SRC_FILES ${GESVDJ_UNSUPPORTED_SOURCES})
+    set_source_files_properties(${GESVDJ_UNSUPPORTED_SOURCES} PROPERTIES LANGUAGE CXX)
+endif()
+
 if(NOT SOLVER_COMPLEX_QR_DIRS)
     return()
 endif()

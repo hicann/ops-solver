@@ -351,6 +351,14 @@ Both queries require a valid solver handle and a host output pointer. Before the
 | [aclsolverCmatinvBatched](en/cmatinv_batched.md) | Direct batched inversion of raw complex small matrices, n≤32, `0≤batchSize≤10000000`, Device pointer array |
 | [aclsolverCgetriBatched](en/cgetri_batched.md) | Batched inversion from the LU factors and pivots, Device pointer array |
 | [aclsolverCheevj](en/cheevj.md) | Eigenvalue decomposition of a single-precision complex Hermitian matrix |
+| [aclsolverDnSgesvdj_bufferSize](en/gesvdj.md) | Real Jacobi SVD workspace query in FLOAT32 elements (Ascend 950) |
+| [aclsolverDnSgesvdj](en/gesvdj.md) | Real Jacobi SVD with jobz/econ, returning V (Ascend 950) |
+| [aclsolverDnCgesvdj_bufferSize](en/gesvdj.md) | Complex Jacobi SVD workspace query in COMPLEX64 elements (Ascend 950) |
+| [aclsolverDnCgesvdj](en/gesvdj.md) | Complex Jacobi SVD with descending real singular values, returning V (Ascend 950) |
+| [aclsolverDnSgesvdjBatched_bufferSize](en/gesvdj_batched.md) | Total workspace query for real contiguous batched Jacobi SVD, m,n≤32 (Ascend 950) |
+| [aclsolverDnSgesvdjBatched](en/gesvdj_batched.md) | Real contiguous batched Jacobi SVD with full U/V and per-matrix info (Ascend 950) |
+| [aclsolverDnCgesvdjBatched_bufferSize](en/gesvdj_batched.md) | Total workspace query for complex contiguous batched Jacobi SVD, m,n≤32 (Ascend 950) |
+| [aclsolverDnCgesvdjBatched](en/gesvdj_batched.md) | Complex contiguous batched Jacobi SVD with sortEig and per-matrix info (Ascend 950) |
 | [aclsolverCgeqrf](en/cgeqrf.md) / [aclsolverCgeqrf_bufferSize](en/cgeqrf.md) | Complex QR factorization on 950, and the workspace query (C API) |
 | [aclsolverCungqr](en/cungqr.md) / [aclsolverCungqr_bufferSize](en/cungqr.md) | Explicit Q construction, and the workspace query |
 | [aclsolverCunmqr](en/cunmqr.md) / [aclsolverCunmqr_bufferSize](en/cunmqr.md) | Unitary transformation, and the workspace query |

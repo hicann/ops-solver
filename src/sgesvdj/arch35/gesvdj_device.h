@@ -1,0 +1,551 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+/*!
+ * \file gesvdj_device.h
+ * \brief One-sided Jacobi SVD shared by real/complex and single/batched AscendC entry points.
+ */
+
+#ifndef ACLSOLVER_SGESVDJ_ARCH35_GESVDJ_DEVICE_H
+#define ACLSOLVER_SGESVDJ_ARCH35_GESVDJ_DEVICE_H
+
+#include <cfloat>
+#include <cstdint>
+
+#include "kernel_operator.h"
+
+#ifndef GM_ADDR
+#define GM_ADDR uint8_t*
+#endif
+
+namespace GesvdjDevice
+{
+struct Value
+{
+    float real;
+    float imag;
+};
+
+template <bool complex>
+__aicore__ inline int Width()
+{
+    return complex ? 2 : 1;
+}
+
+template <bool complex>
+__aicore__ inline Value Load(const __gm__ float* base, int64_t index)
+{
+    const int64_t offset = index * Width<complex>();
+    Value value{base[offset], 0.0f};
+    if (complex)
+    {
+        value.imag = base[offset + 1];
+    }
+    return value;
+}
+
+template <bool complex>
+__aicore__ inline void Store(__gm__ float* base, int64_t index, Value value)
+{
+    const int64_t offset = index * Width<complex>();
+    base[offset] = value.real;
+    if (complex)
+    {
+        base[offset + 1] = value.imag;
+    }
+}
+
+__aicore__ inline Value MakeValue(float real, float imag = 0.0f) { return Value{real, imag}; }
+
+__aicore__ inline Value Conjugate(Value value) { return MakeValue(value.real, -value.imag); }
+
+__aicore__ inline Value Multiply(Value lhs, Value rhs)
+{
+    return MakeValue(lhs.real * rhs.real - lhs.imag * rhs.imag, lhs.real * rhs.imag + lhs.imag * rhs.real);
+}
+
+__aicore__ inline Value Add(Value lhs, Value rhs) { return MakeValue(lhs.real + rhs.real, lhs.imag + rhs.imag); }
+
+__aicore__ inline Value Scale(Value value, float scale) { return MakeValue(value.real * scale, value.imag * scale); }
+
+__aicore__ inline float Abs(float value) { return value >= 0.0f ? value : -value; }
+
+__aicore__ inline float Maximum(float lhs, float rhs) { return lhs > rhs ? lhs : rhs; }
+
+__aicore__ inline float Magnitude(Value value)
+{
+    if (!(value.real == value.real) || !(value.imag == value.imag))
+    {
+        return value.real + value.imag;
+    }
+    const float maximum = Maximum(Abs(value.real), Abs(value.imag));
+    if (!(maximum > 0.0f) || maximum > FLT_MAX)
+    {
+        return maximum;
+    }
+    const float real = value.real / maximum;
+    const float imag = value.imag / maximum;
+    return maximum * sqrt(real * real + imag * imag);
+}
+
+__aicore__ inline Value Divide(Value value, float divisor)
+{
+    if (divisor == 0.0f)
+    {
+        return MakeValue(0.0f);
+    }
+    return MakeValue(value.real / divisor, value.imag / divisor);
+}
+
+// Scale each column independently so that small columns survive next to large ones.
+template <bool complex>
+__aicore__ inline float ColumnNorm(const __gm__ float* b, int rows, int column)
+{
+    const int64_t start = static_cast<int64_t>(column) * rows;
+    float scale = 0.0f;
+    for (int row = 0; row < rows; ++row)
+    {
+        const Value value = Load<complex>(b, start + row);
+        if (!(Abs(value.real) <= FLT_MAX && Abs(value.imag) <= FLT_MAX))
+        {
+            return Abs(value.real) + Abs(value.imag);
+        }
+        scale = Maximum(scale, Maximum(Abs(value.real), Abs(value.imag)));
+    }
+    if (scale == 0.0f)
+    {
+        return 0.0f;
+    }
+    float sum = 0.0f;
+    for (int row = 0; row < rows; ++row)
+    {
+        const Value value = Divide(Load<complex>(b, start + row), scale);
+        sum += value.real * value.real + value.imag * value.imag;
+    }
+    return scale * sqrt(sum);
+}
+
+template <bool complex>
+__aicore__ inline Value NormalizedDot(const __gm__ float* b, int rows, int p, int q, float normP, float normQ)
+{
+    Value dot = MakeValue(0.0f);
+    for (int row = 0; row < rows; ++row)
+    {
+        const Value lhs = Divide(Load<complex>(b, static_cast<int64_t>(p) * rows + row), normP);
+        const Value rhs = Divide(Load<complex>(b, static_cast<int64_t>(q) * rows + row), normQ);
+        dot = Add(dot, Multiply(Conjugate(lhs), rhs));
+    }
+    return dot;
+}
+
+struct Convergence
+{
+    float correlation;
+    float residual;
+};
+
+template <bool complex>
+__aicore__ inline Convergence Measure(const __gm__ float* b, __gm__ float* norms, int rows, int cols)
+{
+    Convergence result{0.0f, 0.0f};
+    bool finite = true;
+    for (int column = 0; column < cols; ++column)
+    {
+        norms[column] = ColumnNorm<complex>(b, rows, column);
+        finite = finite && norms[column] <= FLT_MAX;
+    }
+    if (!finite)
+    {
+        return Convergence{-1.0f, FLT_MAX};
+    }
+    for (int p = 0; p < cols; ++p)
+    {
+        for (int q = p + 1; q < cols; ++q)
+        {
+            const float normP = norms[p];
+            const float normQ = norms[q];
+            if (normP > 0.0f && normQ > 0.0f)
+            {
+                const float rho = Magnitude(NormalizedDot<complex>(b, rows, p, q, normP, normQ));
+                result.correlation = Maximum(result.correlation, rho);
+                const float contribution = Magnitude(MakeValue(rho * normP, rho * normQ));
+                result.residual = Magnitude(MakeValue(result.residual, contribution));
+            }
+        }
+    }
+    return result;
+}
+
+template <bool complex>
+__aicore__ inline void ApplyRotation(__gm__ float* b, int rows, int p, int q, float cosine, float sine,
+                                     Value conjugatePhase)
+{
+    const Value pCoefficient = Scale(conjugatePhase, sine);
+    const Value qCoefficient = Scale(conjugatePhase, cosine);
+    for (int row = 0; row < rows; ++row)
+    {
+        const int64_t pIndex = static_cast<int64_t>(p) * rows + row;
+        const int64_t qIndex = static_cast<int64_t>(q) * rows + row;
+        const Value oldP = Load<complex>(b, pIndex);
+        const Value oldQ = Load<complex>(b, qIndex);
+        Store<complex>(b, pIndex, Add(Scale(oldP, cosine), Multiply(pCoefficient, oldQ)));
+        Store<complex>(b, qIndex, Add(Scale(oldP, -sine), Multiply(qCoefficient, oldQ)));
+    }
+}
+
+template <bool complex>
+__aicore__ inline void RotatePair(__gm__ float* b, __gm__ float* right, int rows, int cols, int p, int q, bool vectors)
+{
+    const float normP = ColumnNorm<complex>(b, rows, p);
+    const float normQ = ColumnNorm<complex>(b, rows, q);
+    if (!(normP > 0.0f && normQ > 0.0f))
+    {
+        return;
+    }
+    const Value dot = NormalizedDot<complex>(b, rows, p, q, normP, normQ);
+    const float rho = Magnitude(dot);
+    // Divide the two-column Gram matrix by the larger squared norm.
+    const float scale = Maximum(normP, normQ);
+    const float x = normP / scale;
+    const float y = normQ / scale;
+    if (rho > 0.0f && (x < FLT_MIN || y < FLT_MIN))
+    {
+        // The sine rounds to zero (or is flushed) in FP32, but its product
+        // with the large column can still be significant. Apply the limiting
+        // projection in the small column's units. The right factor rounds to identity.
+        const bool smallP = normP < normQ;
+        const int64_t small = static_cast<int64_t>(smallP ? p : q) * rows;
+        const int64_t large = static_cast<int64_t>(smallP ? q : p) * rows;
+        const Value coefficient = Scale(smallP ? Conjugate(dot) : dot, -(smallP ? normP : normQ));
+        for (int row = 0; row < rows; ++row)
+        {
+            const Value unit = Divide(Load<complex>(b, large + row), scale);
+            Store<complex>(b, small + row, Add(Load<complex>(b, small + row), Multiply(unit, coefficient)));
+        }
+        return;
+    }
+    const float coupling = rho * x * y;
+    if (!(coupling > 0.0f))
+    {
+        return;
+    }
+    const float delta = 0.5f * (x - y) * (x + y);
+    const float denominator = Abs(delta) + Magnitude(MakeValue(delta, coupling));
+    const float tangent = (delta >= 0.0f ? coupling : -coupling) / denominator;
+    const float cosine = 1.0f / sqrt(1.0f + tangent * tangent);
+    const float sine = cosine * tangent;
+    const Value conjugatePhase = MakeValue(dot.real / rho, -dot.imag / rho);
+    ApplyRotation<complex>(b, rows, p, q, cosine, sine, conjugatePhase);
+    if (vectors)
+    {
+        ApplyRotation<complex>(right, cols, p, q, cosine, sine, conjugatePhase);
+    }
+}
+
+template <bool complex>
+__aicore__ inline void CopyInput(const __gm__ float* a, __gm__ float* b, int m, int n, int lda, bool swapped)
+{
+    const int rows = swapped ? n : m;
+    const int cols = swapped ? m : n;
+    for (int column = 0; column < cols; ++column)
+    {
+        for (int row = 0; row < rows; ++row)
+        {
+            Value value = swapped ? Load<complex>(a, static_cast<int64_t>(row) * lda + column)
+                                  : Load<complex>(a, static_cast<int64_t>(column) * lda + row);
+            if (swapped)
+            {
+                value = Conjugate(value);
+            }
+            Store<complex>(b, static_cast<int64_t>(column) * rows + row, value);
+        }
+    }
+}
+
+template <bool complex>
+__aicore__ inline void InitializeRight(__gm__ float* right, int cols)
+{
+    for (int column = 0; column < cols; ++column)
+    {
+        for (int row = 0; row < cols; ++row)
+        {
+            Store<complex>(right, static_cast<int64_t>(column) * cols + row, MakeValue(row == column ? 1.0f : 0.0f));
+        }
+    }
+}
+
+template <bool complex>
+__aicore__ inline void SwapColumns(__gm__ float* matrix, int rows, int lhs, int rhs)
+{
+    for (int row = 0; row < rows; ++row)
+    {
+        const int64_t lhsIndex = static_cast<int64_t>(lhs) * rows + row;
+        const int64_t rhsIndex = static_cast<int64_t>(rhs) * rows + row;
+        const Value temporary = Load<complex>(matrix, lhsIndex);
+        Store<complex>(matrix, lhsIndex, Load<complex>(matrix, rhsIndex));
+        Store<complex>(matrix, rhsIndex, temporary);
+    }
+}
+
+template <bool complex>
+__aicore__ inline void WriteRight(const __gm__ float* right, __gm__ float* output, int ld, int cols)
+{
+    for (int column = 0; column < cols; ++column)
+    {
+        for (int row = 0; row < cols; ++row)
+        {
+            Store<complex>(output, static_cast<int64_t>(column) * ld + row,
+                           Load<complex>(right, static_cast<int64_t>(column) * cols + row));
+        }
+    }
+}
+
+template <bool complex>
+__aicore__ inline float OrthogonalizeCandidate(__gm__ float* left, int ld, int rows, int column, int candidate,
+                                               int leftCols)
+{
+    for (int row = 0; row < rows; ++row)
+    {
+        Store<complex>(left, static_cast<int64_t>(column) * ld + row, MakeValue(row == candidate ? 1.0f : 0.0f));
+    }
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (int previous = 0; previous < leftCols; ++previous)
+        {
+            if (previous == column)
+            {
+                continue;
+            }
+            Value dot = MakeValue(0.0f);
+            for (int row = 0; row < rows; ++row)
+            {
+                const Value basis = Load<complex>(left, static_cast<int64_t>(previous) * ld + row);
+                const Value value = Load<complex>(left, static_cast<int64_t>(column) * ld + row);
+                dot = Add(dot, Multiply(Conjugate(basis), value));
+            }
+            for (int row = 0; row < rows; ++row)
+            {
+                const int64_t basisIndex = static_cast<int64_t>(previous) * ld + row;
+                const int64_t valueIndex = static_cast<int64_t>(column) * ld + row;
+                const Value basis = Load<complex>(left, basisIndex);
+                const Value value = Load<complex>(left, valueIndex);
+                Store<complex>(left, valueIndex, Add(value, Scale(Multiply(basis, dot), -1.0f)));
+            }
+        }
+    }
+    float norm2 = 0.0f;
+    for (int row = 0; row < rows; ++row)
+    {
+        const Value value = Load<complex>(left, static_cast<int64_t>(column) * ld + row);
+        norm2 += value.real * value.real + value.imag * value.imag;
+    }
+    return norm2;
+}
+
+template <bool complex>
+__aicore__ inline void WriteComplement(__gm__ float* left, int ld, int rows, int column, int leftCols)
+{
+    int selected = 0;
+    float bestScore = -1.0f;
+    for (int candidate = 0; candidate < rows; ++candidate)
+    {
+        float score = 1.0f;
+        for (int previous = 0; previous < leftCols; ++previous)
+        {
+            if (previous == column)
+            {
+                continue;
+            }
+            const Value value = Load<complex>(left, static_cast<int64_t>(previous) * ld + candidate);
+            score -= value.real * value.real + value.imag * value.imag;
+        }
+        if (score > bestScore)
+        {
+            bestScore = score;
+            selected = candidate;
+        }
+    }
+    float norm2 = OrthogonalizeCandidate<complex>(left, ld, rows, column, selected, leftCols);
+    if (!(norm2 > 1.0e-12f) || !(norm2 - norm2 == 0.0f))
+    {
+        for (int candidate = 0; candidate < rows; ++candidate)
+        {
+            norm2 = OrthogonalizeCandidate<complex>(left, ld, rows, column, candidate, leftCols);
+            if (norm2 > 1.0e-12f && norm2 - norm2 == 0.0f)
+            {
+                break;
+            }
+        }
+    }
+    const float norm = sqrt(norm2);
+    if (!(norm > 0.0f))
+    {
+        return;
+    }
+    for (int row = 0; row < rows; ++row)
+    {
+        const int64_t index = static_cast<int64_t>(column) * ld + row;
+        Store<complex>(left, index, Scale(Load<complex>(left, index), 1.0f / norm));
+    }
+}
+
+template <bool complex>
+__aicore__ inline void WriteLeft(const __gm__ float* b, const __gm__ float* s, __gm__ float* left, int ld, int rows,
+                                 int cols, int leftCols)
+{
+    for (int column = 0; column < leftCols; ++column)
+    {
+        if (column < cols && s[column] > 0.0f)
+        {
+            for (int row = 0; row < rows; ++row)
+            {
+                Store<complex>(left, static_cast<int64_t>(column) * ld + row,
+                               Divide(Load<complex>(b, static_cast<int64_t>(column) * rows + row), s[column]));
+            }
+        }
+        else
+        {
+            // Empty slots contribute zero until their complement is constructed.
+            for (int row = 0; row < rows; ++row)
+            {
+                Store<complex>(left, static_cast<int64_t>(column) * ld + row, MakeValue(0.0f));
+            }
+        }
+    }
+    for (int column = 0; column < leftCols; ++column)
+    {
+        if (column >= cols || !(s[column] > 0.0f))
+        {
+            WriteComplement<complex>(left, ld, rows, column, leftCols);
+        }
+    }
+}
+
+template <bool complex>
+__aicore__ inline void SortColumns(__gm__ float* b, __gm__ float* right, __gm__ float* s, int rows, int cols,
+                                   bool vectors)
+{
+    for (int column = 0; column < cols; ++column)
+    {
+        int maximum = column;
+        for (int candidate = column + 1; candidate < cols; ++candidate)
+        {
+            if (s[candidate] > s[maximum])
+            {
+                maximum = candidate;
+            }
+        }
+        if (maximum != column)
+        {
+            const float temporary = s[column];
+            s[column] = s[maximum];
+            s[maximum] = temporary;
+            SwapColumns<complex>(b, rows, column, maximum);
+            if (vectors)
+            {
+                SwapColumns<complex>(right, cols, column, maximum);
+            }
+        }
+    }
+}
+
+template <bool complex>
+__aicore__ inline Convergence SweepColumns(__gm__ float* b, __gm__ float* right, __gm__ float* s, int rows, int cols,
+                                           bool vectors, float tolerance, int maxSweeps, int& executedSweeps)
+{
+    Convergence state = Measure<complex>(b, s, rows, cols);
+    while (state.correlation > tolerance && executedSweeps < maxSweeps)
+    {
+        for (int p = 0; p < cols; ++p)
+        {
+            for (int q = p + 1; q < cols; ++q)
+            {
+                RotatePair<complex>(b, right, rows, cols, p, q, vectors);
+            }
+        }
+        ++executedSweeps;
+        state = Measure<complex>(b, s, rows, cols);
+    }
+    return state;
+}
+
+__aicore__ inline __gm__ float* BatchData(GM_ADDR address, int batchIndex, int64_t stride)
+{
+    auto* base = reinterpret_cast<__gm__ float*>(address);
+    return stride == 0 ? base : base + batchIndex * stride;
+}
+
+template <bool complex>
+__aicore__ inline void RunOne(GM_ADDR aAddress, GM_ADDR sAddress, GM_ADDR uAddress, GM_ADDR vAddress,
+                              GM_ADDR workAddress, GM_ADDR infoAddress, int m, int n, int lda, int ldu, int ldv,
+                              int uCols, int vCols, int maxSweeps, float tolerance, int sort, bool vectors,
+                              bool batched, int64_t rightOffset, int64_t controlOffset, int64_t workPerMatrix,
+                              int batchIndex)
+{
+    const int rows = m > n ? m : n;
+    const int cols = m < n ? m : n;
+    const bool swapped = m < n;
+    const int width = Width<complex>();
+    const auto* a = BatchData(aAddress, batchIndex, cols > 0 ? static_cast<int64_t>(lda) * n * width : 0);
+    auto* s = BatchData(sAddress, batchIndex, cols);
+    auto* u = BatchData(uAddress, batchIndex, vectors ? static_cast<int64_t>(ldu) * uCols * width : 0);
+    auto* v = BatchData(vAddress, batchIndex, vectors ? static_cast<int64_t>(ldv) * vCols * width : 0);
+    auto* b = BatchData(workAddress, batchIndex, workPerMatrix * width);
+    auto* right = b + rightOffset * width;
+    __gm__ int32_t* info = reinterpret_cast<__gm__ int32_t*>(infoAddress);
+
+    CopyInput<complex>(a, b, m, n, lda, swapped);
+    if (vectors)
+    {
+        InitializeRight<complex>(right, cols);
+    }
+    int executedSweeps = 0;
+    const Convergence state =
+        SweepColumns<complex>(b, right, s, rows, cols, vectors, tolerance, maxSweeps, executedSweeps);
+    info[batchIndex] = (state.correlation >= 0.0f && state.correlation <= tolerance) ? 0 : cols + 1;
+
+    if (sort != 0)
+    {
+        SortColumns<complex>(b, right, s, rows, cols, vectors);
+    }
+    if (vectors)
+    {
+        __gm__ float* rightOutput = swapped ? u : v;
+        __gm__ float* leftOutput = swapped ? v : u;
+        WriteRight<complex>(right, rightOutput, swapped ? ldu : ldv, cols);
+        WriteLeft<complex>(b, s, leftOutput, swapped ? ldv : ldu, rows, cols, swapped ? vCols : uCols);
+    }
+    if (!batched)
+    {
+        __gm__ float* control = reinterpret_cast<__gm__ float*>(workAddress) + controlOffset * width;
+        control[0] = state.residual;
+        reinterpret_cast<__gm__ int32_t*>(control + 1)[0] = executedSweeps;
+    }
+}
+
+template <bool complex>
+__aicore__ inline void Run(GM_ADDR aAddress, GM_ADDR sAddress, GM_ADDR uAddress, GM_ADDR vAddress, GM_ADDR workAddress,
+                           GM_ADDR infoAddress, int m, int n, int lda, int ldu, int ldv, int uCols, int vCols,
+                           int maxSweeps, float tolerance, int sort, bool vectors, bool batched, int batch,
+                           int64_t rightOffset, int64_t controlOffset, int64_t workPerMatrix)
+{
+    // Packed S and info slots share cache lines. Scalar dirty-line writeback from different
+    // AIV blocks can overwrite a neighbouring slot even when every block computed correctly.
+    // Use one block so the contiguous outputs cannot race; each matrix still owns its workspace.
+    for (int batchIndex = 0; batchIndex < batch; ++batchIndex)
+    {
+        RunOne<complex>(aAddress, sAddress, uAddress, vAddress, workAddress, infoAddress, m, n, lda, ldu, ldv, uCols,
+                        vCols, maxSweeps, tolerance, sort, vectors, batched, rightOffset, controlOffset, workPerMatrix,
+                        batchIndex);
+    }
+}
+}  // namespace GesvdjDevice
+
+#endif  // ACLSOLVER_SGESVDJ_ARCH35_GESVDJ_DEVICE_H

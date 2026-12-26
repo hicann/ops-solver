@@ -16,6 +16,7 @@ tests/<op>/
 
 | 测试文件 | 覆盖面 | 运行门禁 | PreSmoke 选择锚 |
 |---|---|---|---|
+| tests/sgesvdj/ut/test_host_gesvdj.py | Jacobi SVD工作区边界、字节数溢出与指针区间重叠（需要CANN头文件） | HostUT | 共享Host源码及测试自身 |
 | tests/gesvdj_info/ut/test_host_gesvdj_info.py | Jacobi SVD 七个辅助接口的生命周期、参数边界、结果状态与设备指针保护 | HostUT | 辅助接口源码、公共头文件及测试自身 |
 | tests/common/test_host_build_path_arguments.py | build.sh 驱动契约：路径含空格的参数保真、CMake 选项 argv 边界、三阶段退出码透传（#214/#445）；tests/*/CMakeLists.txt 的 SoC 门控消息格式与 build.sh Skipped 正则互匹配、门控条件与消息 SoC 族一致（#745）；--run 与 complex_qr 两个 run 脚本导出的 LD_LIBRARY_PATH 前置构建目录且不留尾随空项（#865） | HostUT | build.sh、tests/complex_qr/run_tests.sh、run_package.sh、tests/*/CMakeLists.txt、测试自身 |
 | tests/common/test_host_solver_op_selection.py | 单算子、多算子与全量构建的源码范围、架构选择、共享内核和测试依赖 | HostUT | src/CMakeLists.txt, `src/<op>/CMakeLists.txt` |
@@ -72,7 +73,7 @@ tests/<op>/
 | tests/common/test_host_solver_handle.py | Solver 句柄和流接口的空指针、设备指针和流绑定检查 | HostUT | src/utils/aclsolver_auxiliary.cpp、测试自身 |
 | tests/get_property/ut/test_host_get_property.py | 版本解析与范围、C 头文件、直接编译生产源码验证无 ACL Runtime 的版本查询和参数校验 | HostUT | include/cann_ops_solver.h, include/cann_ops_solver_common.h, cmake/version.cmake, src/get_property/get_property.cpp, src/utils/aclsolver_version_internal.h, tests/get_property/get_property_test.cpp, tests/common/host_api.py |
 | tests/common/test_host_solver_params_logger.py | 参数对象与日志接口：Create/Destroy/SetAdvOptions 的空指针、Device 指针、越界取值校验，未创建或已销毁的指针不被访问；日志默认关闭、级别与掩码过滤、文件与回调输出、ForceDisable 后不再输出；错误上报函数在日志开启时送达回调；API 跟踪与错误日志带有接口名；环境变量开启日志（含进程号替换，非法取值被忽略）；用户回调内再次调用本库接口不死锁；调用方持有标准输出流锁时调用本库接口不死锁（生产源文件与逐字抽取的 ReportError 在 Host 编译，每个场景独立进程并带超时，需 g++，环境缺失自动 skip） | HostUT | src/utils/aclsolver_params.cpp、src/utils/aclsolver_params.h、src/utils/aclsolver_logger.cpp、src/utils/aclsolver_logger.h、src/utils/aclsolver_scratch.cpp、src/utils/aclsolver_auxiliary.cpp、tests/common/acl_device_pointer_stub.h、测试自身 |
-| tests/common/test_host_framework_lapack.py | C++ 一致性测试基础库的主机自检：以系统 LAPACK 为参考实现，四种数据类型的 xGETRF 参考分解、奇异矩阵的 info 语义和 LU 残差检查全部通过，人为破坏的分解结果和含 NaN 的分解结果被拒绝，`zeroColumn` 越界时报错；自检输出实际链接的 LAPACK 版本，设置预期版本且不一致时判定失败（需 g++ 和系统 LAPACK，环境缺失自动 skip） | HostUT | tests/common/framework/selfcheck.cpp、tests/common/framework/src/lapack_reference.cpp、tests/common/framework/include/solver_test/、测试自身 |
+| tests/common/test_host_framework_lapack.py | C++ 一致性测试基础库的主机自检：以系统 LAPACK 为参考实现，四种数据类型的 xGETRF 参考分解、奇异矩阵的 info 语义和 LU 残差检查，以及 SGESVD 和 CGESVD 的 full/econ/仅奇异值形状、V/V^H 转换、酉性和重构检查全部通过，人为破坏的分解结果和含 NaN 的分解结果被拒绝，`zeroColumn` 越界时报错；自检输出实际链接的 LAPACK 版本，设置预期版本且不一致时判定失败（需 g++ 和系统 LAPACK，环境缺失自动 skip） | HostUT | tests/common/framework/selfcheck.cpp、tests/common/framework/src/lapack_reference.cpp、tests/common/framework/include/solver_test/、测试自身 |
 | tests/common/test_host_real_lu_context_workspace.py | ContextWorkspace 单一入口 nullptr 守卫（移除后段不可达重复分支并在 Host 验证 HANDLE_IS_NULLPTR / NOT_INITIALIZED 返回） | HostUT | src/utils/real_lu_runtime.h、测试自身 |
 | tests/cgetri/ut/test_host_cgetri_entry_guards.py | Cgetri 与工作区查询的入参、状态码和输出哨兵 | HostUT | cgetri Host 实现、共享 ACL 桩、测试自身 |
 | tests/complex_solver/ut/test_host_complex_lu_entry_guards.py | Cgetrf/Cgetri 及批量求逆入口的缓冲区重叠和边界 | HostUT | 复数 LU 族 Host 实现、共享 ACL 桩、测试自身 |

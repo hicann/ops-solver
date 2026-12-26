@@ -19,8 +19,10 @@
 #ifndef TESTS_COMMON_FRAMEWORK_INCLUDE_SOLVER_TEST_LAPACK_REFERENCE_H
 #define TESTS_COMMON_FRAMEWORK_INCLUDE_SOLVER_TEST_LAPACK_REFERENCE_H
 
+#include <complex>
 #include <cstddef>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "solver_test/framework.h"
@@ -57,6 +59,36 @@ struct LuReference
 // 它的整数是 64 位，传入 32 位变量的地址会破坏内存；带 64_ 等后缀的 ILP64 版本在链接阶段就会报错。
 template <typename T>
 LuReference<T> Getrf(const std::vector<T>& a, std::size_t m, std::size_t n);
+
+// xGESVD 的向量输出模式：kNoVectors 对应 job='N'（只算奇异值），kFullVectors 对应 job='A'
+// （完整 m×m 的 U 与 n×n 的 V），kEconomyVectors 对应 job='S'（精简 m×k 的 U 与 n×k 的 V，k = min(m, n)）。
+enum class SvdJob
+{
+    kNoVectors,
+    kFullVectors,
+    kEconomyVectors
+};
+
+// xGESVD 的参考结果。奇异值 s 为 min(m, n) 个降序实数（对复数类型实数部分类型为 float）；
+// u、v 均为列主序且前导维分别为 m、n：kFullVectors 时分别为 m×m 与 n×n，kEconomyVectors 时分别为
+// m×min(m,n) 与 n×min(m,n)，kNoVectors 时为空。LAPACK 原生返回 VT（复数为 VH），这里已转置（并取共轭）
+// 回 V，满足 A = U·Σ·V^H。info 为 LAPACK 原生语义：0 表示收敛，正整数表示未收敛的超对角元个数。
+template <typename T>
+struct SvdReference
+{
+    static_assert(std::is_same_v<T, float> || std::is_same_v<T, std::complex<float>>,
+                  "Gesvd supports only float and std::complex<float>");
+
+    std::vector<typename TypeTraits<T>::Real> s;
+    std::vector<T> u;
+    std::vector<T> v;
+    int info = 0;
+};
+
+// 调用 LAPACK 的 SGESVD 或 CGESVD。a 是列主序的 m×n 矩阵（lda = m，大小须等于 m*n）。
+// 不修改输入 a；LAPACK 内部会覆写传入的工作副本。支持 jobz 的三种模式（full / econ / 仅奇异值）。
+template <typename T>
+SvdReference<T> Gesvd(const std::vector<T>& a, std::size_t m, std::size_t n, SvdJob job);
 }  // namespace solver_test::reference
 
 #endif  // TESTS_COMMON_FRAMEWORK_INCLUDE_SOLVER_TEST_LAPACK_REFERENCE_H

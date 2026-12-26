@@ -1396,6 +1396,90 @@ extern "C"
 {
 #endif
 
+    /**
+     * @brief Query single-matrix real Jacobi SVD workspace in float elements.
+     *
+     * Device data pointers are accepted for ABI compatibility but are never read and may be null.
+     * params and lwork are required Host pointers. A bound stream is not required.
+     */
+    aclsolverStatus_t aclsolverDnSgesvdj_bufferSize(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int econ, int m,
+                                                    int n, const float* A, int lda, const float* S, const float* U,
+                                                    int ldu, const float* V, int ldv, int* lwork,
+                                                    aclsolverGesvdjInfo_t params);
+
+    /**
+     * @brief Compute A=U*Sigma*V^T for a real column-major Device matrix using one-sided Jacobi.
+     *
+     * jobz=N computes only min(m,n) descending singular values; jobz=V also writes U and V.
+     * econ=0 writes m-by-m U and n-by-n V, while econ=1 writes m-by-min(m,n) U and
+     * n-by-min(m,n) V. The output is V, not V^T. lda>=max(1,m), ldu>=max(1,m), and
+     * ldv>=max(1,n). Padding is preserved. A may be destroyed. All data buffers, work and
+     * info are disjoint Device allocations; params is a Host object. work is measured in
+     * floats. info is zero on success, min(m,n)+1 on non-convergence, or a negative argument
+     * index (excluding handle) for an argument error. This call synchronizes the bound stream
+     * before publishing residual and executed sweeps in params.
+     */
+    aclsolverStatus_t aclsolverDnSgesvdj(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int econ, int m, int n,
+                                         float* A, int lda, float* S, float* U, int ldu, float* V, int ldv, float* work,
+                                         int lwork, int* info, aclsolverGesvdjInfo_t params);
+
+    /** Query single-matrix complex Jacobi SVD workspace in aclsolverFloatComplex elements. */
+    aclsolverStatus_t aclsolverDnCgesvdj_bufferSize(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int econ, int m,
+                                                    int n, const aclsolverFloatComplex* A, int lda, const float* S,
+                                                    const aclsolverFloatComplex* U, int ldu,
+                                                    const aclsolverFloatComplex* V, int ldv, int* lwork,
+                                                    aclsolverGesvdjInfo_t params);
+
+    /**
+     * @brief Compute A=U*Sigma*V^H for a complex column-major Device matrix using one-sided Jacobi.
+     *
+     * Singular values are real floats. Shapes, jobz, econ, leading dimensions, workspace,
+     * info and result publication follow aclsolverDnSgesvdj. The output is V, not V^H.
+     */
+    aclsolverStatus_t aclsolverDnCgesvdj(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int econ, int m, int n,
+                                         aclsolverFloatComplex* A, int lda, float* S, aclsolverFloatComplex* U, int ldu,
+                                         aclsolverFloatComplex* V, int ldv, aclsolverFloatComplex* work, int lwork,
+                                         int* info, aclsolverGesvdjInfo_t params);
+
+    /**
+     * @brief Query real batched Jacobi SVD workspace in float elements.
+     *
+     * m and n must be in [0,32] and batchSize must be non-negative. Device data pointers
+     * are not read and may be null. The result is the total workspace for the whole batch.
+     */
+    aclsolverStatus_t aclsolverDnSgesvdjBatched_bufferSize(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int m,
+                                                           int n, const float* A, int lda, const float* S,
+                                                           const float* U, int ldu, const float* V, int ldv, int* lwork,
+                                                           aclsolverGesvdjInfo_t params, int batchSize);
+
+    /**
+     * @brief Compute full Jacobi SVD of contiguous same-shaped real Device matrices.
+     *
+     * Matrix k starts at A+lda*n*k, S+min(m,n)*k, U+ldu*m*k and V+ldv*n*k. U is m-by-m
+     * and V is n-by-n; there is no econ mode. info has one integer per matrix. params->sortEig
+     * selects descending singular values when nonzero and preserves the unsorted Jacobi order
+     * when zero. A subsequent residual or sweeps query returns NOT_SUPPORTED. A zero batch
+     * accesses no data or info buffer. Other buffer and error rules follow aclsolverDnSgesvdj,
+     * except that batched execution does not synchronize the stream.
+     */
+    aclsolverStatus_t aclsolverDnSgesvdjBatched(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int m, int n,
+                                                float* A, int lda, float* S, float* U, int ldu, float* V, int ldv,
+                                                float* work, int lwork, int* info, aclsolverGesvdjInfo_t params,
+                                                int batchSize);
+
+    /** Query complex batched Jacobi SVD workspace in aclsolverFloatComplex elements. */
+    aclsolverStatus_t aclsolverDnCgesvdjBatched_bufferSize(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int m,
+                                                           int n, const aclsolverFloatComplex* A, int lda,
+                                                           const float* S, const aclsolverFloatComplex* U, int ldu,
+                                                           const aclsolverFloatComplex* V, int ldv, int* lwork,
+                                                           aclsolverGesvdjInfo_t params, int batchSize);
+
+    /** Compute full Jacobi SVD of contiguous complex Device matrices; see aclsolverDnSgesvdjBatched. */
+    aclsolverStatus_t aclsolverDnCgesvdjBatched(aclsolverHandle_t handle, aclsolverEigMode_t jobz, int m, int n,
+                                                aclsolverFloatComplex* A, int lda, float* S, aclsolverFloatComplex* U,
+                                                int ldu, aclsolverFloatComplex* V, int ldv, aclsolverFloatComplex* work,
+                                                int lwork, int* info, aclsolverGesvdjInfo_t params, int batchSize);
+
     /** Query workspace in aclFloatComplex elements. A is a column-major Device matrix.
      *  m<=4096 and n<=8192; exceeding makes this query return INVALID_VALUE (the
      *  query writes no status buffer; the execute entry writes devInfo=-1/-2). */
