@@ -147,6 +147,35 @@ def test_sgetri_basic_uses_selected_device(
     assert (root / "device.log").read_text().strip() == expected
 
 
+@pytest.mark.parametrize(
+    ("npu", "device", "expected"),
+    [(None, None, "0"), (None, "2", "2"), ("1", "2", "1")],
+)
+def test_sgetrf_basic_uses_selected_device(tmp_path, monkeypatch, npu, device, expected):
+    root, shims = make_repository(tmp_path, layout=("sgetrf", False, None))
+    for key, value in (("NPU_DEVICE_ID", npu), ("DEVICE_ID", device)):
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    (shims / "cmake").write_bytes(
+        b"""#!/bin/bash
+mkdir -p build/tests/sgetrf
+for bin in build/tests/sgetrf/{sgetrf_test,sgetrf_subnormal_pivot_test}; do
+    echo '#!/bin/bash' > "$bin"
+    echo 'echo "${0##*/} $@" >> device.log' >> "$bin"
+    chmod +x "$bin"
+done
+"""
+    )
+    result = run_build(root, shims, "sgetrf", soc="ascend950")
+    assert result.returncode == 0, result.stderr
+    assert (root / "device.log").read_text().splitlines() == [
+        f"sgetrf_test {expected}",
+        f"sgetrf_subnormal_pivot_test {expected}",
+    ]
+
+
 def test_generation_failure_removes_partial_input(repository):
     root, shims = repository
 

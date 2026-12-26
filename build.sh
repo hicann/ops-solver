@@ -426,11 +426,15 @@ if [ "${RUN_TEST}" == "ON" ]; then
         # 不再列于本回退分支。
         case "${op}" in
             sgetrf|xlarft|sgels|syevj)
-                if LD_LIBRARY_PATH="${TEST_LD_LIBRARY_PATH}" "${TEST_BIN}"; then
+                basic_args=()
+                if [ "${op}" == "sgetrf" ]; then
+                    basic_args+=("${NPU_DEVICE_ID:-${DEVICE_ID:-0}}")
+                fi
+                if LD_LIBRARY_PATH="${TEST_LD_LIBRARY_PATH}" "${TEST_BIN}" "${basic_args[@]}"; then
                     if [ "${op}" == "sgetrf" ]; then
                         SUBNORMAL_TEST_BIN="${BUILD_DIR}/tests/sgetrf/sgetrf_subnormal_pivot_test"
                         if [ ! -x "${SUBNORMAL_TEST_BIN}" ] ||
-                           ! LD_LIBRARY_PATH="${TEST_LD_LIBRARY_PATH}" "${SUBNORMAL_TEST_BIN}"; then
+                           ! LD_LIBRARY_PATH="${TEST_LD_LIBRARY_PATH}" "${SUBNORMAL_TEST_BIN}" "${basic_args[@]}"; then
                             echo "[FAIL] sgetrf_subnormal_pivot_test"
                             FAILED_OPS+=("${op}")
                             continue
