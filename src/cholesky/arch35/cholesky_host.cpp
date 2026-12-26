@@ -15,6 +15,7 @@
 
 #include "../../utils/aclsolver_handle_internal.h"
 #include "../../utils/cholesky/cholesky.h"
+#include "../../utils/cholesky/cholesky_span.h"
 #include "../../utils/complex_solver_host.h"
 #include "../../utils/host_common.h"
 #include "cann_ops_solver.h"
@@ -262,11 +263,11 @@ aclsolverStatus_t GuardInfoSpan(const int *info, const char *op, int argument)
 // 对应负参数序号，不再进入 kernel。空指针或零字节视图不产生访存、直接放行。
 struct SingleDataView
 {
-    const void* ptr;
+    const void *ptr;
     uint64_t bytes;
     int argument;
 };
-aclsolverStatus_t CheckSingleDataSpans(const char* op, Handle* h, int* info, const SingleDataView* views, size_t count)
+aclsolverStatus_t CheckSingleDataSpans(const char *op, Handle *h, int *info, const SingleDataView *views, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
     {
@@ -304,7 +305,7 @@ aclsolverStatus_t Compute(aclsolverHandle_t handle, int u, int n, float *a, int 
     // info 回写前校验设备范围（issue #690，对齐 cpotrf/#670 复数单矩阵口径）：Error()/
     // SetInfo 的 InfoKernel 按设备地址语义写 info，Host 指针或容量不足会产生设备侧越界
     // 写；校验失败直接返回，不下发设备写。空问题与正常路径的回写同被此校验覆盖。
-    const char* op = inverse ? "aclsolverSpotri" : "aclsolverSpotrf";
+    const char *op = inverse ? "aclsolverSpotri" : "aclsolverSpotrf";
     auto span = GuardInfoSpan(info, op, 7);
     if (span != ACLSOLVER_STATUS_SUCCESS) return span;
     if (error) return Error(h, info, error);
@@ -351,80 +352,29 @@ struct BatchedArrayView
     uint64_t footprint;
     bool readOnly;
 };
-struct BatchedInterval
-{
-    uintptr_t begin;
-    uintptr_t end;
-    size_t view;
-};
-// 收集非空指针槽位的逻辑足迹区间；任一槽位上界加法发生 uintptr_t 回绕时置 *bad 并返回 false。
-bool CollectIntervals(const uint64_t *slots, int count, const BatchedArrayView *views, size_t viewCount,
-                      std::vector<BatchedInterval> &intervals, int *bad)
-{
-    for (size_t v = 0; v < viewCount; ++v)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            if (slots[v * count + i] == 0) continue;
-            auto begin = static_cast<uintptr_t>(slots[v * count + i]);
-            if (views[v].footprint > std::numeric_limits<uintptr_t>::max() - begin)
-            {
-                *bad = views[v].argument;
-                return false;
-            }
-            intervals.push_back({begin, begin + views[v].footprint, v});
-        }
-    }
-    return true;
-}
 // 非空槽逻辑足迹重叠比对（issue #1181，对齐实数 batched 家族 CheckIntervals 的全区间
 // 口径与 CheckRanges 的排序线性扫描复杂度）：nullptr 空槽维持现状放行（Device 侧仍按
-// info=-3/-4/-6 语义逐矩阵回写）；区间按 begin 排序后线性扫掠，读-读同向重叠不构成
-// 竞态放行，读写/写写重叠拒绝，归参取后一区间（扫掠序）的视图 argument，无重叠返回 0。
-// 排序扫掠保证大批量（count 无上限）下复杂度 O(n log n)，不退化为平方级 Host 阻塞。
+// info=-3/-4/-6 语义逐矩阵回写）；区间收集与排序扫掠委托 cholesky_span.h 的共享实现
+// （CollectBatchedSlotIntervals + SweepBatchedIntervals，issue #1767 提取以避免与复数族
+// 重叠校验重复），本函数仅保留实数族的收集入口与 ALLOC_FAILED 兜底语义。无重叠返回 0。
 aclsolverStatus_t OverlapBadSlot(const uint64_t *slots, int count, const BatchedArrayView *views, size_t viewCount,
                                  int *bad)
 {
     *bad = 0;
-    std::vector<BatchedInterval> intervals;
+    std::vector<Cholesky::BatchedInterval> intervals;
     try
     {
         intervals.reserve(static_cast<size_t>(count) * viewCount);
+        if (!Cholesky::CollectBatchedSlotIntervals(slots, count, views, viewCount, intervals, bad))
+        {
+            return ACLSOLVER_STATUS_INVALID_VALUE;
+        }
     }
     catch (const std::bad_alloc &)
     {
         return ACLSOLVER_STATUS_ALLOC_FAILED;
     }
-    if (!CollectIntervals(slots, count, views, viewCount, intervals, bad))
-    {
-        return ACLSOLVER_STATUS_INVALID_VALUE;
-    }
-    std::sort(intervals.begin(), intervals.end(), [](const BatchedInterval &x, const BatchedInterval &y)
-              { return x.begin < y.begin || (x.begin == y.begin && x.view < y.view); });
-    uintptr_t readEnd = 0;
-    uintptr_t writeEnd = 0;
-    for (const auto &span : intervals)
-    {
-        if (views[span.view].readOnly)
-        {
-            if (span.begin < writeEnd)
-            {
-                *bad = views[span.view].argument;
-                return ACLSOLVER_STATUS_INVALID_VALUE;
-            }
-            readEnd = std::max(readEnd, span.end);
-        }
-        else
-        {
-            if (span.begin < readEnd || span.begin < writeEnd)
-            {
-                *bad = views[span.view].argument;
-                return ACLSOLVER_STATUS_INVALID_VALUE;
-            }
-            writeEnd = std::max(writeEnd, span.end);
-        }
-    }
-    return ACLSOLVER_STATUS_SUCCESS;
+    return Cholesky::SweepBatchedIntervals(intervals, bad);
 }
 // 批量指针数组防御校验（issue #1181，对齐 ComplexSolver::ReadPointerArrays + ValidateMatrices
 // 与 real_lu ArrayValidation 家族口径）：先按 count*8 字节校验数组本身的设备归属与容量，

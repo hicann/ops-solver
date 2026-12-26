@@ -45,9 +45,10 @@ extern "C" aclsolverStatus_t aclsolverCpotrfBatched(aclsolverHandle_t handle, ac
     aclrtStream stream = nullptr;
     // 指针表防御校验（issue #1212，口径见 cholesky_span.h CheckBatchedSpans 说明）：仅在 n > 0
     // 时校验并下载指针表，n == 0 时契约允许 Aarray == nullptr 且 kernel 仅清零 info。
+    // 元素矩阵就地写覆盖（readOnly=false），指针表/元素矩阵重叠校验见 issue #1767。
     if (n > 0)
     {
-        const Cholesky::BatchedPointerView views[] = {{array, 3, Cholesky::DataFootprint(n, lda)}};
+        const Cholesky::BatchedPointerView views[] = {{array, 3, Cholesky::DataFootprint(n, lda), false}};
         status = Cholesky::CheckBatchedSpans(handle, stream, views, 1, batch, "aclsolverCpotrfBatched");
         if (status != ACLSOLVER_STATUS_SUCCESS)
         {

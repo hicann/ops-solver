@@ -18,6 +18,14 @@ from cholesky.entry_test_support import run_entry_scenarios
 CPLX_DRIVER = r"""using C = aclsolverFloatComplex; static C g_a[1 << 17], g_b[1 << 12];
 static C *g_list[2] = {g_a, g_a + 40960}, *g_blist[2] = {g_b, g_b + 1024};
 static C g_hmat; static C* g_hlist[2] = {g_a, &g_hmat};
+// issue #1767 重叠场景：g_alap 两元素矩阵互相重叠（槽 2 落在槽 1 足迹内）；g_selflist 槽矩阵
+// 指回指针表自身（写矩阵覆盖指针表）；g_aself 为 CpotrsBatched 只读 A 槽指回 A 表（读-读不
+// 拒绝的正向对照）；g_bself 槽矩阵指回 B 表；g_blap 两 B 矩阵互相重叠。
+static C* g_alap[2] = {g_a, g_a + 20000};
+static C* g_selflist[2] = {nullptr, g_a + 40960};
+static C* g_aself[2] = {nullptr, g_a + 40960};
+static C* g_bself[2] = {nullptr, g_b + 1024};
+static C* g_blap[2] = {g_b, g_b + 100};
 static int g_writes = 0, g_kernels = 0;
 namespace Cholesky {
 aclsolverStatus_t Finish(aclsolverHandle_t, int* info, int argument) {
@@ -31,7 +39,9 @@ bool UseBufferedSolve(int, int, int) { return false; }
 }  // namespace Cholesky
 extern "C" aclsolverStatus_t aclsolverGetStream(aclsolverHandle_t h, aclrtStream* s) { *s = g_unbound ? nullptr : h;
     return ACLSOLVER_STATUS_SUCCESS; }
-int main() { for (int mode = 0; mode < 29; ++mode) {
+int main() { g_selflist[0] = reinterpret_cast<C*>(g_selflist); g_aself[0] = reinterpret_cast<C*>(g_aself);
+    g_bself[0] = reinterpret_cast<C*>(g_bself);
+    for (int mode = 0; mode < 34; ++mode) {
     g_writes = g_kernels = g_allocs = g_unbound = 0; g_info[0] = -99; g_span = 1 << 20; g_hostPtr = nullptr;
     _aclsolver_handle st; aclsolverHandle_t handle = &st; aclsolverFillMode_t uplo = ACLSOLVER_FILL_MODE_UPPER;
     int n = 200, nrhs = 1, batch = 2; int* info = g_info; C** list = g_list; C** blist = g_blist;
@@ -45,8 +55,11 @@ int main() { for (int mode = 0; mode < 29; ++mode) {
     if (mode == 19 || mode == 22) g_hostPtr = list; if (mode == 23) g_hostPtr = blist;
     if (mode == 20) g_span = 12; if (mode == 21 || mode == 24) g_span = 1000;
     if (mode == 26) { list = g_hlist; g_hostPtr = &g_hmat; }
+    if (mode == 29 || mode == 30) list = mode == 29 ? g_alap : g_selflist;  // issue #1767
+    if (mode == 31) list = g_aself; if (mode == 32) blist = g_bself; if (mode == 33) blist = g_blap;
     aclsolverStatus_t status = ACLSOLVER_STATUS_INTERNAL_ERROR;
-    if (mode < 11 || (mode >= 19 && mode <= 21) || mode == 26 || mode == 27) status = aclsolverCpotrfBatched(handle, uplo, n, list, lda, info, batch);
+    if (mode < 11 || (mode >= 19 && mode <= 21) || mode == 26 || mode == 27 || mode == 29 || mode == 30)
+        status = aclsolverCpotrfBatched(handle, uplo, n, list, lda, info, batch);
     else status = aclsolverCpotrsBatched(handle, uplo, n, nrhs, list, lda, blist, ldb, info, batch);
     std::printf("RESULT %d %d %d %d %d %d\n", mode, int(status), g_info[0], g_writes, g_kernels, g_allocs);
 } }
@@ -63,7 +76,7 @@ def complex_cholesky_batched_binary(tmp_path_factory):
             "cpotrf_batched/arch35/cpotrf_batched.cpp",
             "cpotrs_batched/arch35/cpotrs_batched.cpp",
         ),
-        29,
+        34,
     )
 
 
@@ -76,15 +89,20 @@ def complex_cholesky_batched_binary(tmp_path_factory):
 # 26：CpotrfBatched 槽矩阵为 Host 指针（表为设备指针、下载后槽 1 指向 Host 矩阵，MatrixAllocation 设备归属分支拒绝）。
 # 27 / 28（issue #1658）：ld 超 uint16 行间隙上界 16384 —— CpotrfBatched 的 lda（错误码 4）/ CpotrsBatched 的 ldb
 # （错误码 7）负向拒绝，全量回写 info 且不下发 kernel。
+# 29~33（issue #1767）：重叠校验 —— CpotrfBatched 两元素矩阵互相重叠（g_alap 槽 2 落在槽 1 足迹内，写写拒绝）/
+# 槽矩阵指回指针表自身（g_selflist，写矩阵覆盖只读指针表拒绝）；CpotrsBatched 只读 A 槽指回 A 表（g_aself，读-读
+# 不构成竞态放行、正常下发 kernel）/ B 槽指回 B 表（g_bself，写矩阵覆盖只读指针表拒绝）/ 两 B 矩阵互相重叠
+# （g_blap，写写拒绝），均 INVALID_VALUE 且不下发 kernel。
 CPLX_BATCHED_EXPECTED = (
     "3 -1 1 0 0|3 -2 1 0 0|3 -3 1 0 0|3 -4 1 0 0|3 -99 0 0 0|3 -6 1 0 0|3 -6 1 0 0|3 -99 0 0 0|0 0 1 0 0|0 0 1 1 1|"
     "3 0 1 0 0|3 -3 1 0 0|3 -99 0 0 0|3 -9 1 0 0|3 -9 1 0 0|0 0 1 1 1|0 0 1 0 0|0 0 1 0 0|3 0 1 0 0|"
     "3 0 1 0 0|3 0 1 0 0|3 0 1 0 0|3 0 1 0 0|3 0 1 0 0|3 0 1 0 0|3 0 1 0 0|3 0 1 0 0|"
-    "3 -4 1 0 0|3 -7 1 0 0"
+    "3 -4 1 0 0|3 -7 1 0 0|"
+    "3 0 1 0 0|3 0 1 0 0|0 0 1 1 1|3 0 1 0 0|3 0 1 0 0"
 )
 
 
-@pytest.mark.parametrize("mode", range(29))
+@pytest.mark.parametrize("mode", range(34))
 def test_complex_cholesky_batched_entry_guards(complex_cholesky_batched_binary, mode):
     expected = dict(enumerate(CPLX_BATCHED_EXPECTED.split("|")))
     assert complex_cholesky_batched_binary.get(mode) == expected.get(mode)

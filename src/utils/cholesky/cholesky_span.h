@@ -17,8 +17,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <new>
+#include <vector>
 
 #include "../complex_solver_host.h"
 #include "../host_common.h"
@@ -90,13 +92,131 @@ inline aclsolverStatus_t CheckInfoTableSpan(int* info, int batch, const char* op
 
 // 批量指针数组视图（issue #1212）：array 为指针表本身，argument 为指针表归参序号（与各入口
 // FactorArg/SolveArg 的编号一致），footprint 为元素矩阵逻辑足迹字节数（DataFootprint 口径；
-// 0 表示该视图缺省、跳过容量层）。
+// 0 表示该视图缺省、跳过容量层），readOnly 标记只读元素矩阵视图（同向读-读重叠不构成
+// 竞态，对齐实数族 #1181 口径）。
 struct BatchedPointerView
 {
     const void* array;
     int argument;
     uint64_t footprint;
+    bool readOnly;
 };
+
+// 批量重叠比对区间（issue #1767，对齐实数族 cholesky_host.cpp #1181 的 BatchedInterval）：
+// begin/end 为半开地址区间，view 为所属视图序号（同 begin 平局排序键），readOnly 标记
+// 只读区间，argument 为重叠拒绝时的归参序号。
+struct BatchedInterval
+{
+    uintptr_t begin;
+    uintptr_t end;
+    size_t view;
+    bool readOnly;
+    int argument;
+};
+
+// 从已下载槽位收集非空元素矩阵区间（issue #1767，对齐实数族 CollectIntervals 口径；模板
+// 兼容实数族 BatchedArrayView 与本头文件 BatchedPointerView 两种视图类型）：任一区间上界
+// 加法发生 uintptr_t 回绕时置 *bad 并返回 false，否则按序追加并返回 true。
+template <typename View>
+inline bool CollectBatchedSlotIntervals(const uint64_t* slots, int batch, const View* views, size_t viewCount,
+                                        std::vector<BatchedInterval>& intervals, int* bad)
+{
+    for (size_t v = 0; v < viewCount; ++v)
+    {
+        if (views[v].footprint == 0)
+        {
+            continue;
+        }
+        const uint64_t* view = slots + static_cast<size_t>(v) * batch;
+        for (int i = 0; i < batch; ++i)
+        {
+            if (view[i] == 0)
+            {
+                continue;
+            }
+            const auto begin = static_cast<uintptr_t>(view[i]);
+            if (views[v].footprint > std::numeric_limits<uintptr_t>::max() - begin)
+            {
+                *bad = views[v].argument;
+                return false;
+            }
+            intervals.push_back({begin, begin + views[v].footprint, v, views[v].readOnly, views[v].argument});
+        }
+    }
+    return true;
+}
+
+// 重叠区间排序扫掠（issue #1767，对齐实数族 OverlapBadSlot 的 #1181 全量口径）：区间按
+// begin 排序后线性扫掠，读-读同向重叠不构成竞态放行，读写/写写重叠拒绝（归参取后一
+// 区间的视图 argument），无重叠返回 SUCCESS；排序扫掠保证大批量（count 无上限）下复杂度
+// O(n log n)，不退化为平方级 Host 阻塞。
+inline aclsolverStatus_t SweepBatchedIntervals(std::vector<BatchedInterval>& intervals, int* bad)
+{
+    std::sort(intervals.begin(), intervals.end(), [](const BatchedInterval& x, const BatchedInterval& y)
+              { return x.begin < y.begin || (x.begin == y.begin && x.view < y.view); });
+    uintptr_t readEnd = 0;
+    uintptr_t writeEnd = 0;
+    for (const auto& span : intervals)
+    {
+        if (span.readOnly)
+        {
+            if (span.begin < writeEnd)
+            {
+                *bad = span.argument;
+                return ACLSOLVER_STATUS_INVALID_VALUE;
+            }
+            readEnd = std::max(readEnd, span.end);
+        }
+        else
+        {
+            if (span.begin < readEnd || span.begin < writeEnd)
+            {
+                *bad = span.argument;
+                return ACLSOLVER_STATUS_INVALID_VALUE;
+            }
+            writeEnd = std::max(writeEnd, span.end);
+        }
+    }
+    return ACLSOLVER_STATUS_SUCCESS;
+}
+
+// 批量入口重叠校验（issue #1767，对齐 a283023 复数 LU 批量指针表口径与 #1181 全量口径）：
+// 指针表自身按 batch*8 字节作为只读区间参与比对（kernel 仅按 uint64_t 解引用读取，元素
+// 矩阵写入落在指针表上会破坏后续批次的指针值），元素矩阵槽位按 readOnly/写入语义经共享
+// 收集与扫掠比对；重叠拒绝返回 INVALID_VALUE 不下发 kernel（info 维持 Finish 既有回写），
+// 区间上界回绕同样拒绝。
+inline aclsolverStatus_t CheckBatchedOverlaps(const uint64_t* slots, const BatchedPointerView* views, size_t viewCount,
+                                              int batch, const char* op)
+{
+    std::vector<BatchedInterval> intervals;
+    int bad = 0;
+    const auto pointerBytes = static_cast<uint64_t>(batch) * sizeof(uint64_t);
+    intervals.reserve(viewCount * (static_cast<size_t>(batch) + 1));
+    for (size_t v = 0; v < viewCount; ++v)
+    {
+        if (views[v].array != nullptr && pointerBytes != 0)
+        {
+            const auto begin = reinterpret_cast<uintptr_t>(views[v].array);
+            if (pointerBytes > std::numeric_limits<uintptr_t>::max() - begin)
+            {
+                OP_LOGE(op, "batch matrix footprint of argument %d wraps address range", views[v].argument);
+                return ACLSOLVER_STATUS_INVALID_VALUE;
+            }
+            intervals.push_back({begin, begin + pointerBytes, v, true, views[v].argument});
+        }
+    }
+    if (!CollectBatchedSlotIntervals(slots, batch, views, viewCount, intervals, &bad))
+    {
+        OP_LOGE(op, "batch matrix footprint of argument %d wraps address range", bad);
+        return ACLSOLVER_STATUS_INVALID_VALUE;
+    }
+    auto status = SweepBatchedIntervals(intervals, &bad);
+    if (status != ACLSOLVER_STATUS_SUCCESS)
+    {
+        OP_LOGE(op, "batch matrix footprint of argument %d overlaps another matrix", bad);
+    }
+    return status;
+}
 
 // 指针表下载（issue #1212，对齐 ReadPointerArrays 口径）：缓冲先清零防部分下载失败时
 // 残留值参与比对；仅在至少一次异步拷贝成功入队后同步 stream，若同步失败则置空 *slots
@@ -138,8 +258,8 @@ inline aclsolverStatus_t DownloadPointerArrays(const BatchedPointerView* views, 
 
 // 非空槽容量层校验（issue #1212，对齐复数 LU MatrixAllocation 家族口径）：按逻辑足迹校验
 // 元素矩阵的设备归属与容量；空槽维持现状放行（Device 侧按 info 负值语义逐矩阵回写）；
-// 矩阵足迹重叠校验后续对齐 #1181 全量口径，本轮不做。元数据缓存分配失败由调用方按
-// ALLOC_FAILED 归类。
+// 矩阵足迹重叠校验由 CheckBatchedOverlaps 按 #1181 全量口径承接（issue #1767）。元数据
+// 缓存分配失败由调用方按 ALLOC_FAILED 归类。
 inline aclsolverStatus_t CheckPointerSlotCapacities(const uint64_t* slots, const BatchedPointerView* views,
                                                     size_t viewCount, int batch, const char* op)
 {
@@ -169,8 +289,9 @@ inline aclsolverStatus_t CheckPointerSlotCapacities(const uint64_t* slots, const
 
 // 批量指针数组防御校验（issue #1212，对齐实数 batched 家族 CheckBatchedArrays 与复数 LU
 // ReadPointerArrays/MatrixAllocation 家族口径）：先按 batch*8 字节校验指针表本身的设备归属
-// 与容量（kernel 把指针表当 uint64_t 设备地址表读取），再下载全部元素，对非空槽按逻辑足迹
-// 做容量层校验。校验失败原码透传（Host 指针/容量不足为 INVALID_VALUE），不再下发 kernel。
+// 与容量，再下载全部元素，对非空槽按逻辑足迹做容量层校验，最后经 CheckBatchedOverlaps
+// 做指针表与元素矩阵的全区间重叠校验（issue #1767）。校验失败原码透传（Host 指针/容量
+// 不足或足迹重叠为 INVALID_VALUE），不再下发 kernel。
 inline aclsolverStatus_t CheckBatchedArraySpans(const BatchedPointerView* views, size_t viewCount, int batch,
                                                 aclrtStream stream, const char* op)
 {
@@ -190,6 +311,10 @@ inline aclsolverStatus_t CheckBatchedArraySpans(const BatchedPointerView* views,
         try
         {
             status = CheckPointerSlotCapacities(slots, views, viewCount, batch, op);
+            if (status == ACLSOLVER_STATUS_SUCCESS)
+            {
+                status = CheckBatchedOverlaps(slots, views, viewCount, batch, op);
+            }
         }
         catch (const std::bad_alloc&)
         {

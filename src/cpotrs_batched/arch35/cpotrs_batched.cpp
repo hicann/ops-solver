@@ -51,9 +51,10 @@ extern "C" aclsolverStatus_t aclsolverCpotrsBatched(aclsolverHandle_t handle, ac
     // 指针表防御校验（issue #1212，口径见 cholesky_span.h CheckBatchedSpans 说明）：先取流，
     // kernel 把 Aarray/Barray 当 uint64_t 设备地址表读取，Host 指针表/容量不足在下载层拒绝，
     // 元素矩阵容量不足按列主序逻辑足迹在容量层拒绝；空槽维持现状放行（Device 侧按 info
-    // 负值语义逐矩阵回写）。校验失败不再进入 kernel，info 维持 Finish 既有回写。
-    const Cholesky::BatchedPointerView views[] = {{aarray, 4, Cholesky::DataFootprint(n, lda)},
-                                                  {barray, 6, Cholesky::DataFootprint(nrhs, ldb)}};
+    // 负值语义逐矩阵回写）。A 只读（readOnly=true）、B 就地写覆盖，指针表/元素矩阵重叠
+    // 校验见 issue #1767。校验失败不再进入 kernel，info 维持 Finish 既有回写。
+    const Cholesky::BatchedPointerView views[] = {{aarray, 4, Cholesky::DataFootprint(n, lda), true},
+                                                  {barray, 6, Cholesky::DataFootprint(nrhs, ldb), false}};
     status = Cholesky::CheckBatchedSpans(handle, stream, views, 2, batch, "aclsolverCpotrsBatched");
     if (status != ACLSOLVER_STATUS_SUCCESS)
     {
