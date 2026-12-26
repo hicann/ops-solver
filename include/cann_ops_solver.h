@@ -1591,6 +1591,7 @@ aclError aclsolverSpotrf(aclsolverHandle_t handle, const char uplo, const int64_
  */
 aclError aclsolverCheevj(aclsolverHandle_t handle, aclsolverEigMode_t jobz, aclsolverFillMode_t uplo, const int64_t n,
                          std::complex<float>* A, const int64_t lda, float* W, int32_t* info);
+#endif
 
 /* aclsolverSgetrs / aclsolverCgetrs 参数均为 C 兼容类型，按 C ABI 导出（issue #301：
  * 此前声明位于 extern "C" 块之外，C 消费者链接时得到 C++ mangled 符号导致 undefined reference） */
@@ -1666,6 +1667,7 @@ extern "C"
 }
 #endif
 
+#ifdef __cplusplus
 /**
  * @brief Cholesky factorization of a single complex Hermitian positive-definite matrix (A = L * L^H or U^H * U)
  *

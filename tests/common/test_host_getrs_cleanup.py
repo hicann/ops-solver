@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from common import host_api
+
 ROOT = Path(__file__).resolve().parents[2]
 ACL_STUB = r"""#pragma once
 #include <cstdlib>
@@ -128,6 +130,16 @@ int main(int argc, char** argv) {
     for (auto pointer : live) std::free(pointer);
 }
 """
+
+
+def test_getrs_header(tmp_path):
+    declarations = """
+aclError (*sgetrs)(aclsolverHandle_t, uint64_t, int64_t, int64_t, float*, int64_t,
+                   int32_t*, float*, int64_t, int32_t*) = aclsolverSgetrs;
+aclError (*cgetrs)(aclsolverHandle_t, uint64_t, int64_t, int64_t, aclFloatComplex*, int64_t,
+                   int32_t*, aclFloatComplex*, int64_t, int32_t*) = aclsolverCgetrs;
+"""
+    host_api.compile_c_header(tmp_path, declarations)
 
 
 @pytest.fixture(scope="module", params=["sgetrs", "cgetrs"])
