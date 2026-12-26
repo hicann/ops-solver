@@ -61,8 +61,14 @@ def numpy_dtype(name, owner="operand"):
 def clear_output(data_dir):
     """Drop stale device outputs so a crashed run cannot be compared against old data."""
     stale = Path(data_dir) / "output"
-    shutil.rmtree(stale, ignore_errors=True)
-    stale.mkdir(parents=True, exist_ok=True)
+    try:
+        if stale.is_symlink():
+            stale.unlink()
+        else:
+            shutil.rmtree(stale)
+    except FileNotFoundError:
+        pass
+    stale.mkdir(parents=True)
 
 
 def _storage_array(array, dtype_name, owner):

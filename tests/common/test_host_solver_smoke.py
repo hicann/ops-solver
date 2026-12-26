@@ -2054,6 +2054,29 @@ def test_int32_storage_rejects_lossy_values(tmp_path, bad):
     np.testing.assert_array_equal(np.fromfile(path, dtype=np.int32), limits)
 
 
+def test_clear_output_reports_cleanup_failure(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    output.mkdir()
+    (output / "old.bin").write_bytes(b"old")
+
+    def denied(path, ignore_errors=False):
+        if not ignore_errors:
+            raise PermissionError(path)
+
+    monkeypatch.setattr(shutil, "rmtree", denied)
+    with pytest.raises(PermissionError):
+        runner.generator.clear_output(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink permissions")
+def test_clear_output_replaces_dangling_link(tmp_path):
+    output = tmp_path / "output"
+    output.symlink_to(tmp_path / "missing", target_is_directory=True)
+    runner.generator.clear_output(tmp_path)
+    assert output.is_dir() and not output.is_symlink()
+    assert not (tmp_path / "missing").exists()
+
+
 def test_simulation_ignores_old_output_and_copies_inputs_once(tmp_path, monkeypatch):
     assets = tmp_path / "assets"
     data = assets / "data"
