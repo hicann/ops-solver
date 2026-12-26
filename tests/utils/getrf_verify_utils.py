@@ -9,6 +9,7 @@
 """cgetrf/sgetrf verify 共用比对口径：零参考退化、失配明细的顺序与限流。"""
 
 import logging
+import math
 
 import numpy as np
 
@@ -68,12 +69,28 @@ def gemm(a):
     逐元素三重循环与下方逐元素比对叠加为 O(n³) 的 Python 级开销，1024² 需约 150s，
     大阶数校验不可用；矩阵乘本身等价，改用分块 BLAS。
     """
+    a = np.asarray(a)
+    storage = a.dtype
+    a = a.astype(np.result_type(storage, np.float64), copy=False)
     m, n = a.shape
     k = min(m, n)
     lower = np.tril(a[:, :k], -1)
     diagonal = np.arange(k)
     lower[diagonal, diagonal] = 1.0
-    return lower @ np.triu(a[:k, :])
+    upper = np.triu(a[:k, :])
+    product = lower @ upper
+    # Only revisit entries where rounding in the dot product can dominate the result.
+    scale = np.abs(lower) @ np.abs(upper)
+    bound = k * np.finfo(np.float64).eps * scale
+    for i, j in zip(
+        *np.nonzero((scale > 0) & np.isfinite(scale) & (np.abs(product) <= bound))
+    ):
+        terms = lower[i] * upper[:, j]
+        value = math.fsum(terms.real)
+        if np.iscomplexobj(terms):
+            value = complex(value, math.fsum(terms.imag))
+        product[i, j] = value
+    return product.astype(storage, copy=False)
 
 
 def report_norm_difference(reference, actual):

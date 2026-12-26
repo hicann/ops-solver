@@ -669,3 +669,35 @@ def test_real_lu_fixed_vf_generator_inverts_chunked_lu(chunked_header, order):
     actual = inv[0::VF_MATRICES].reshape(order, order)
     expected = np.linalg.inv((np.eye(order) + lower) @ (np.diag(pivots) + upper))
     np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-7)
+
+
+def test_sgetrf_finite_product_after_cancellation(tmp_path):
+    # The last dot product is 0.75*f + 0.75*f - f.
+    f = 3 * 2.0**126
+    a = np.array([[1, 0, f], [0, 1, f], [0.75, 0.75, f / 2]], dtype=np.float32)
+    packed = a.copy()
+    packed[2, 2] = -f
+    write_lu_fixture(
+        tmp_path, "sgetrf", a, packed, np.array([1, 2, 3], dtype=np.uint32)
+    )
+    result = run_verify("sgetrf", 3, 3, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Wrong Indices: 0" in result.stdout
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_lu_strong_cancellation(tmp_path, valid):
+    p = 2.0**54
+    packed = np.eye(32, dtype=np.float32) * p
+    packed[:4, 4] = [2 * p, 4, -4, -2 * p]
+    original = packed.copy()
+    original[5, :5] = [p / 2] * 4 + [-2]
+    packed[5, :5] = [0.5] * 4 + [-2 / p if valid else 0]
+    pivots = np.arange(1, 33, dtype=np.uint32)
+    write_lu_fixture(tmp_path, "sgetrf", original, packed, pivots)
+    result = run_verify("sgetrf", 32, 32, tmp_path)
+    assert (result.returncode == 0) == valid, result.stdout + result.stderr
+    assert smoke_compare.lu_residual(packed, pivots, original, 1e-3)[0] == valid
+    complex_lu = packed.astype(np.complex64)
+    complex_lu[:5, 4] *= 1j
+    assert smoke_compare.lu_product(complex_lu)[5, 4] == (-2j if valid else 0)

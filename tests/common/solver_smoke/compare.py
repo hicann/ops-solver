@@ -226,19 +226,10 @@ def cholesky_residual(original, factor, triangle, limit=16.0):
 
 
 def lu_product(factors):
-    """Rebuild ``L@U`` from packed LU: unit-diagonal strict lower times upper part.
+    """Reconstruct packed LU with the same rounding as the standalone verifier."""
+    from getrf_verify_utils import gemm
 
-    乘积保持**存储 dtype**（float32/complex64）计算，与存量 ``getrf_verify_utils.gemm``
-    逐字等价：溢出的 ``L@U`` 在设备 dtype 下得到 inf/NaN 并被判负，若先转 float64 会
-    把这层保护抹掉（issue #703/#781 口径）。
-    """
-    matrix = np.asarray(factors)
-    rows, columns = matrix.shape
-    order = min(rows, columns)
-    lower = np.tril(matrix[:, :order], -1)
-    diagonal = np.arange(order)
-    lower[diagonal, diagonal] = 1.0
-    return lower @ np.triu(matrix[:order, :])
+    return gemm(factors)
 
 
 def _pivot_permutation(pivots, rows, columns):

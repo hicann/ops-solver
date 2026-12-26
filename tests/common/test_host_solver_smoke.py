@@ -1204,8 +1204,17 @@ def test_compare_pivot_range_accepts_and_rejects():
     assert not compare.pivot_range(np.array([], dtype=np.int32), original)[0]
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.complex64])
+def test_lu_product_finite_after_cancellation(dtype):
+    f = 3 * 2.0**126
+    factors = np.array([[1, 0, f], [0, 1, f], [0.75, 0.75, -f]], dtype=dtype)
+    product = compare.lu_product(factors)
+    assert product.dtype == factors.dtype
+    assert product[2, 2] == f / 2
+
+
 def test_compare_lu_product_keeps_storage_dtype():
-    """乘积按存储 dtype 计算：complex64 溢出不提前加宽，保住硬失败语义。"""
+    """最终乘积超出 complex64 范围时仍须判负。"""
     factors = np.zeros((2, 2), dtype=np.complex64)
     factors[1, 0] = 1e30
     factors[0, 1] = 1e30

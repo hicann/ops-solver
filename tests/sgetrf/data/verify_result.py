@@ -99,7 +99,6 @@ def main(argv=None):
         permutation[[i, pivot - 1]] = permutation[[pivot - 1, i]]
     a = a[permutation]
 
-    # 计算 expected 结果
     b = gemm(x)
     if not np.isfinite(b).all():
         print("Non-finite LU product cannot pass accuracy verification.")
