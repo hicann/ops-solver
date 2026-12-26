@@ -812,8 +812,34 @@ def test_cholesky_residual_avoids_intermediate_overflow(triangle):
     )
 
 
-def test_cholesky_residual_preserves_tiny_norm():
-    source = np.array([[2.0**-1060]])
+@pytest.mark.parametrize("triangle", ["lower", "upper"])
+@pytest.mark.parametrize("complex_input", [False, True])
+@pytest.mark.parametrize("exponent", [510, 511])
+def test_cholesky_residual_avoids_column_sum_overflow(
+    triangle, complex_input, exponent
+):
+    lower = np.array([[1.5, 0.0], [1.5, 1.0]])
+    if complex_input:
+        lower = lower.astype(np.complex128)
+        lower[1, 0] *= 1j
+    lower *= 2.0**exponent
+    source = lower @ lower.conj().T
+    factor = lower if triangle == "lower" else lower.conj().T
+    assert np.isfinite(source).all()
+    with np.errstate(over="raise", invalid="raise"):
+        passed, detail = compare.cholesky_residual(source, factor, triangle)
+        assert passed
+        assert detail["normalized_residual"] == 0.0
+        passed, detail = compare.cholesky_residual(source, factor / 2, triangle)
+        assert not passed
+        assert detail["normalized_residual"] == pytest.approx(
+            0.75 / (2 * np.finfo(float).eps)
+        )
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+def test_cholesky_residual_preserves_tiny_norm(dtype):
+    source = np.array([[2.0**-1060]], dtype=dtype)
     factor = np.sqrt(source)
     assert compare.cholesky_residual(source, factor, "lower")[0]
     assert not compare.cholesky_residual(source, factor / 2, "lower")[0]

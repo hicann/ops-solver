@@ -167,6 +167,15 @@ def elementwise_errors(actual, reference, mask):
     return mere, mare
 
 
+def _scaled_one_norm(matrix, scale):
+    if np.iscomplexobj(matrix):
+        # Divide components before taking the magnitude, including for subnormals.
+        magnitudes = np.hypot(matrix.real / scale, matrix.imag / scale)
+    else:
+        magnitudes = np.abs(matrix / scale)
+    return float(np.linalg.norm(magnitudes, 1))
+
+
 def cholesky_residual(original, factor, triangle, limit=16.0):
     """Backward-stable Cholesky gate restricted to the selected triangle."""
     shape = np.shape(factor)
@@ -188,12 +197,24 @@ def cholesky_residual(original, factor, triangle, limit=16.0):
     residual = reconstructed - selected
     diagonal_ok, _scale = _diagonal_positive(kept, mask)
     finite_ok = bool(np.isfinite(residual).all()) and bool(np.isfinite(kept).all())
-    matrix_norm = float(np.linalg.norm(selected, 1))
-    normalized = (
-        float(np.linalg.norm(residual, 1)) / matrix_norm / (factor.shape[0] * epsilon)
-        if 0 < matrix_norm < float("inf")
-        else float("inf")
-    )
+    # A column sum can overflow even when every entry is finite. Use the same
+    # scale for both norms so their ratio retains the original normalization.
+    normalized = float("inf")
+    if finite_ok:
+        scale = max(
+            np.max(np.abs(selected.real), initial=0),
+            np.max(np.abs(selected.imag), initial=0),
+            np.max(np.abs(residual.real), initial=0),
+            np.max(np.abs(residual.imag), initial=0),
+        )
+        if 0 < scale < float("inf"):
+            matrix_norm = _scaled_one_norm(selected, scale)
+            if matrix_norm > 0:
+                normalized = (
+                    _scaled_one_norm(residual, scale)
+                    / matrix_norm
+                    / (factor.shape[0] * epsilon)
+                )
     passed = bool(finite_ok and diagonal_ok and normalized <= limit)
     return passed, {
         "normalized_residual": normalized,
