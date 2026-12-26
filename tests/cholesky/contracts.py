@@ -45,7 +45,7 @@ def expect(solver, fn, arguments, negative=None, success=False):
     require((status == 0) == success, f"status {status}")
     solver.sync()
     actual = info.cpu().numpy()
-    expected = 0 if success else negative
+    expected = (0 if negative is None else negative) if success else negative
     require(actual[0] == expected, f"info {actual.tolist()} expected {expected}")
 
 
@@ -491,6 +491,7 @@ def check_empty_dimensions(solver, record):
         lambda: expect_call(
             "aclsolverSpotrsBatched",
             [0, 17, 1, None, 17, None, 17, None, 0],
+            -777,
             success=True,
         ),
     )

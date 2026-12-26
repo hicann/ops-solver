@@ -433,6 +433,34 @@ def test_expect_sizes_info_slots_by_call_shape(
     assert torch_stub.full_shapes == [(slots,)]
 
 
+@pytest.mark.parametrize(
+    ("status", "write_info", "error"),
+    [(0, False, None), (0, True, "info"), (1, False, "status")],
+)
+def test_spotrs_batched_empty_count(contracts_harness, status, write_info, error):
+    module, torch_stub = contracts_harness
+
+    def solve(*args):
+        assert args[-1] == 0
+        info = torch_stub.tensor_by_ptr[args[-2]].data
+        assert info[0] == -777
+        if write_info:
+            info[0] = 0
+        return status
+
+    solver = MagicMock()
+    solver.lib.aclsolverSpotrsBatched.side_effect = solve
+    checks = {}
+    module.check_empty_dimensions(solver, checks.__setitem__)
+    check = checks.get("SpotrsBatched/empty-count")
+    assert check is not None
+    if error is None:
+        check()
+    else:
+        with pytest.raises(AssertionError, match=error):
+            check()
+
+
 def test_native_benchmark_keeps_batched_info_contract():
     """native_benchmark.cpp：批量 info 按 batch 分配、哨兵预填、求解仅查首槽。"""
     text = BENCHMARK_SOURCE.read_text(encoding="utf-8")
