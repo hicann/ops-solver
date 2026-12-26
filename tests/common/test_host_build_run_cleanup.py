@@ -149,9 +149,9 @@ def test_sgetri_basic_uses_selected_device(
 
 @pytest.mark.parametrize(
     ("npu", "device", "expected"),
-    [(None, None, "0"), (None, "2", "2"), ("1", "2", "1")],
+    [(None, None, "0"), (None, "2", "2"), ("", "2", "2"), ("1", "2", "1")],
 )
-def test_sgetrf_basic_uses_selected_device(tmp_path, monkeypatch, npu, device, expected):
+def test_sgetrf_uses_selected_device(tmp_path, monkeypatch, npu, device, expected):
     root, shims = make_repository(tmp_path, layout=("sgetrf", False, None))
     for key, value in (("NPU_DEVICE_ID", npu), ("DEVICE_ID", device)):
         if value is None:
@@ -161,6 +161,10 @@ def test_sgetrf_basic_uses_selected_device(tmp_path, monkeypatch, npu, device, e
     (shims / "cmake").write_bytes(
         b"""#!/bin/bash
 mkdir -p build/tests/sgetrf
+echo sgetrf/sgetrf_lapack_test > build/solver_test_framework_targets.txt
+echo '#!/bin/bash' > build/tests/sgetrf/sgetrf_lapack_test
+echo 'echo "sgetrf_lapack_test ${NPU_DEVICE_ID:-0}" >> device.log' >> build/tests/sgetrf/sgetrf_lapack_test
+chmod +x build/tests/sgetrf/sgetrf_lapack_test
 for bin in build/tests/sgetrf/{sgetrf_test,sgetrf_subnormal_pivot_test}; do
     echo '#!/bin/bash' > "$bin"
     echo 'echo "${0##*/} $@" >> device.log' >> "$bin"
@@ -171,6 +175,7 @@ done
     result = run_build(root, shims, "sgetrf", soc="ascend950")
     assert result.returncode == 0, result.stderr
     assert (root / "device.log").read_text().splitlines() == [
+        f"sgetrf_lapack_test {expected}",
         f"sgetrf_test {expected}",
         f"sgetrf_subnormal_pivot_test {expected}",
     ]

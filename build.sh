@@ -309,7 +309,8 @@ if [ "${RUN_TEST}" == "ON" ]; then
                 FRAMEWORK_FAILED+=("${fw_test}")
                 FRAMEWORK_OP_FAILED=1
             # </dev/null：循环正在读取清单文件，测试程序不能和循环共用标准输入，否则会读走后面的条目。
-            elif LD_LIBRARY_PATH="${TEST_LD_LIBRARY_PATH}" "${BUILD_DIR}/tests/${fw_op}/${fw_test}" </dev/null; then
+            elif NPU_DEVICE_ID="${NPU_DEVICE_ID:-${DEVICE_ID:-0}}" LD_LIBRARY_PATH="${TEST_LD_LIBRARY_PATH}" \
+                "${BUILD_DIR}/tests/${fw_op}/${fw_test}" </dev/null; then
                 echo "[PASS] ${fw_test}"
                 FRAMEWORK_PASSED+=("${fw_test}")
             else
