@@ -1054,6 +1054,34 @@ extern "C"
                                       float* work, int lwork, int* devInfo);
 
     /**
+     * @brief Query the Device and Host workspace sizes in bytes for aclsolverDnXtrtri.
+     *
+     * A may be null. Both size outputs must be distinct writable Host addresses.
+     * A nonempty matrix requires n * n elements of scratch space on the Device
+     * for R_32F and C_32F or on the Host for R_64F and C_64F.
+     */
+    aclsolverStatus_t aclsolverDnXtrtri_bufferSize(aclsolverHandle_t handle, aclsolverFillMode_t uplo,
+                                                   aclsolverDiagType_t diag, int64_t n, aclsolverDataType_t dataTypeA,
+                                                   void* A, int64_t lda, size_t* workspaceInBytesOnDevice,
+                                                   size_t* workspaceInBytesOnHost);
+
+    /**
+     * @brief Invert a triangular matrix in place on Ascend 950.
+     *
+     * A is a column-major Device matrix of order n >= 0 with lda >= max(1, n).
+     * Only the selected triangle is accessed. The unit diagonal is implicit.
+     * Use the byte sizes returned by aclsolverDnXtrtri_bufferSize. Unused buffers
+     * may be null. FP32 runs asynchronously on the bound stream. FP64 synchronizes
+     * the stream and uses double-precision Host arithmetic.
+     * Device info receives 0 on success, the first one-based zero diagonal index
+     * on singularity, or the negative argument index on invalid input (excluding handle).
+     */
+    aclsolverStatus_t aclsolverDnXtrtri(aclsolverHandle_t handle, aclsolverFillMode_t uplo, aclsolverDiagType_t diag,
+                                        int64_t n, aclsolverDataType_t dataTypeA, void* A, int64_t lda,
+                                        void* bufferOnDevice, size_t workspaceInBytesOnDevice, void* bufferOnHost,
+                                        size_t workspaceInBytesOnHost, int* info);
+
+    /**
      * @brief Query the workspace sizes, in bytes, required by aclsolverXlarft.
      *
      * V, tau and T are not read, so passing nullptr is accepted: callers commonly query the

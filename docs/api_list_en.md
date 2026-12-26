@@ -111,6 +111,14 @@ All operator categories and the operator list provided by the project are as fol
   </tr>
   <tr>
     <td>solver</td>
+    <td><a href="./en/xtrtri.md">xtrtri</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core / Host CPU (by precision)</td>
+    <td>Inverts upper or lower triangular matrices in place with a unit or non-unit diagonal.</td>
+  </tr>
+  <tr>
+    <td>solver</td>
     <td><a href="./en/cmatinv_batched.md">cmatinv_batched</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -336,6 +344,8 @@ Both queries require a valid solver handle and a host output pointer. Before the
 | [aclsolverCgeqrf](en/cgeqrf.md) | QR factorization of a complex matrix on A2/A3 (seven-parameter C++ API) |
 | [aclsolverSgetri_bufferSize](en/sgetri.md) | Workspace query for single-matrix inversion, returning the number of FLOAT32 elements |
 | [aclsolverSgetri](en/sgetri.md) | Inversion of a single-precision real matrix, with the LU factors and pivots as the input |
+| [aclsolverDnXtrtri_bufferSize](en/xtrtri_buffer_size.md) | Queries Device and Host workspace sizes in bytes for triangular inversion. |
+| [aclsolverDnXtrtri](en/xtrtri.md) | Inverts upper or lower triangular matrices in place with a unit or non-unit diagonal. |
 | [aclsolverSgetriBatched](en/sgetri_batched.md) | Batched inversion of single-precision real matrices, with the LU factors and pivots as the input |
 | [aclsolverSmatinvBatched](en/smatinv_batched.md) | Direct batched inversion of single-precision real small matrices, n≤32 |
 | [aclsolverCmatinvBatched](en/cmatinv_batched.md) | Direct batched inversion of raw complex small matrices, n≤32, `0≤batchSize≤10000000`, Device pointer array |

@@ -82,6 +82,13 @@ extern "C"
         ACLSOLVER_FILL_MODE_UPPER = 1
     } aclsolverFillMode_t;
 
+    /*! \brief Diagonal storage of a triangular matrix. */
+    typedef enum
+    {
+        ACLSOLVER_DIAG_NON_UNIT = 0, /**< Read the diagonal entries from the matrix. */
+        ACLSOLVER_DIAG_UNIT = 1      /**< Assume ones without accessing the stored diagonal. */
+    } aclsolverDiagType_t;
+
     /*! \brief Opaque parameter object. Passing nullptr selects the default parameters.
      *
      * Aligned with cusolverDnParams_t. An implementation that needs an explicit object
