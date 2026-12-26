@@ -20,6 +20,9 @@
 
 namespace AclsolverParams
 {
+/** A null pointer selects the defaults. Other pointers must belong to the live parameter registry. */
+bool IsValid(aclsolverParams_t params);
+
 /**
  * @brief Algorithm that a generic (X-prefixed) routine must use for @p function.
  *

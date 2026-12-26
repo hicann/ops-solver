@@ -202,6 +202,16 @@ extern "C"
 
 namespace AclsolverParams
 {
+bool IsValid(aclsolverParams_t params)
+{
+    if (params == nullptr)
+    {
+        return true;
+    }
+    std::lock_guard<std::mutex> guard(RegistryMutex());
+    return Registry().count(params) != 0;
+}
+
 aclsolverAlgMode_t SelectedAlgorithm(aclsolverParams_t params, aclsolverFunction_t function)
 {
     // nullptr selects the default parameters.

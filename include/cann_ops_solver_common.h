@@ -152,7 +152,9 @@ extern "C"
     typedef enum
     {
         ACLSOLVER_R_32F = 0, /**< aligned with CUDA_R_32F */
-        ACLSOLVER_C_32F = 1  /**< aligned with CUDA_C_32F */
+        ACLSOLVER_C_32F = 1, /**< aligned with CUDA_C_32F */
+        ACLSOLVER_R_64F = 2, /**< Real double precision */
+        ACLSOLVER_C_64F = 3  /**< Complex double precision */
     } aclsolverDataType_t;
 
     /*! \brief Library property type queried by aclsolverGetProperty, aligned with CUDA libraryPropertyType */

@@ -47,6 +47,14 @@
   </tr>
   <tr>
     <td>solver</td>
+    <td><a href="./zh/xsytrf.md">xsytrf</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core / Host CPU（按精度分发）</td>
+    <td>对实对称或复对称不定矩阵进行 Bunch-Kaufman 分解，支持禁用主元选取。</td>
+  </tr>
+  <tr>
+    <td>solver</td>
     <td><a href="./zh/spotrf.md">spotrf</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -316,6 +324,8 @@ ops-solver提供类似cuSolver风格的C API接口，通过handle管理上下文
 | [aclsolverCgetri](zh/cgetri.md) | 从LU及主元原地求逆，Device列主序 |
 | [aclsolverSgetrf_bufferSize](zh/sgetrf.md) | 单矩阵LU分解workspace查询，返回FLOAT32元素数 |
 | [aclsolverSgetrf](zh/sgetrf.md) | 单精度实数矩阵LU分解，Device列主序 |
+| [aclsolverDnXsytrf_bufferSize](zh/xsytrf_buffer_size.md) | 查询对称不定矩阵分解所需的 Device 和 Host 工作区字节数。 |
+| [aclsolverDnXsytrf](zh/xsytrf.md) | 对实对称或复对称不定矩阵进行 Bunch-Kaufman 分解，支持禁用主元选取。 |
 | [`aclsolverSpotrf`](zh/spotrf.md) | 单精度 Cholesky 分解；A2/A3 与 Ascend 950 使用不同原型，详见接口说明 |
 | [aclsolverSgeqrf](zh/sgeqrf.md) | 单精度矩阵QR分解 |
 | [aclsolverSgeqrf_bufferSize](zh/sgeqrf.md) | 单精度矩阵 QR 分解 workspace 查询（FLOAT32 元素数） |
