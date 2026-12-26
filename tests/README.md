@@ -64,6 +64,7 @@ tests/<op>/
 | tests/sgetrf/ut/test_host_sgetrf_entry_guards.py | Sgetrf 执行入口的形状、设备缓冲和工作区校验 | HostUT | src/sgetrf/sgetrf_host.cpp、测试自身 |
 | tests/common/test_host_real_lu_ranges_oom.py | real_lu::Ranges::Fits 在插入缓存节点发生 std::bad_alloc 时忽略缓存写入并返回，不向 Host 入口泄漏异常（#1507） | HostUT | src/utils/real_lu_runtime.h、测试自身 |
 | tests/sgetri_batched/ut/test_host_real_batched_overlimit_info.py | sgetri_batched / smatinv_batched 在 batchSize 超限时仅向 info[0] 写入单槽错误码（#1508） | HostUT | src/sgetri_batched/sgetri_batched_host.cpp、src/smatinv_batched/smatinv_batched_host.cpp、tests/cpotrf/ut/test_host_cpotrf_vector_blocks.py、测试自身 |
+| tests/sgetri_batched/ut/test_host_sgetri_batched_small_inv2_scale.py | SmallInverse::InverseTwo 2×2 非对角元按量级选择乘序避免中间上溢/下溢，并守护 L(1,0)==0 更新分支 | HostUT | src/utils/kernel/real_lu_small_inverse.hpp、测试自身 |
 | tests/sgetrf/ut/test_host_sgetrf_finite_large_m.py | real_lu_finite_kernel 对 m > 8192 非常规跨步列按 8192 float 分块扫描防 local memory 越界（#1511） | HostUT | src/sgetrf/sgetrf_kernel.cpp、测试自身 |
 | tests/sgetrf/ut/test_host_sgetrf_panel_pivot_large_m.py | sgetrf FactorLocalArgMaximum / PanelMaximumIndices 使用动态行数哨兵替代硬编码 8192.0f（#1513） | HostUT | src/utils/kernel/real_lu.hpp、src/sgetrf/real_lu_blocked_kernel.cpp、测试自身 |
 | tests/common/complex_qr/test_host_require_diagnostic_location.py | tests/common/complex_qr 共享 require() 的诊断定位 | HostUT | tests/common/complex_qr/*.py、测试自身 |

@@ -118,22 +118,63 @@ __aicore__ inline void SmallInverse::ReciprocalPair()
     PipeBarrier<PIPE_V>();
 }
 
+__aicore__ inline void SelectSafeOffDiagFallback(LocalTensor<float> x01, LocalTensor<float> raw,
+                                                 LocalTensor<float> tmp, LocalTensor<uint8_t> mask, int lanes)
+{
+    Abs(raw, raw, lanes);
+    Abs(tmp[lanes], tmp, lanes);
+    PipeBarrier<PIPE_V>();
+    CompareScalar(mask, tmp[lanes], 0x1.fffffep127f, CMPMODE::LE, lanes);
+    PipeBarrier<PIPE_V>();
+    Select(tmp[2 * lanes], mask, tmp, x01, SELMODE::VSEL_TENSOR_TENSOR_MODE, lanes);
+    PipeBarrier<PIPE_V>();
+    CompareScalar(mask, raw, 0x1.fffffep127f, CMPMODE::GT, lanes);
+    PipeBarrier<PIPE_V>();
+    Select(x01, mask, tmp[2 * lanes], x01, SELMODE::VSEL_TENSOR_TENSOR_MODE, lanes);
+    PipeBarrier<PIPE_V>();
+    Abs(raw[lanes], x01, lanes);
+    PipeBarrier<PIPE_V>();
+    CompareScalar(mask, raw[lanes], 0x1.fffffep127f, CMPMODE::GT, lanes);
+    PipeBarrier<PIPE_V>();
+    Select(x01, mask, tmp[2 * lanes], x01, SELMODE::VSEL_TENSOR_TENSOR_MODE, lanes);
+    PipeBarrier<PIPE_V>();
+}
+
 __aicore__ inline void SmallInverse::InverseTwo()
 {
     // STRTI2 followed by the descending-column SGEMV used by LAPACK
     // SGETRI. Avoid the extra rounding from solving individual RHSs.
     ReciprocalPair();
-    Mul(X(0, 1), L(0, 1), X(0, 0), lanes);
+    Mul(raw, L(0, 1), X(0, 0), lanes);
     Muls(X(1, 0), L(1, 0), -1.0f, lanes);
     PipeBarrier<PIPE_V>();
-    Mul(X(0, 1), X(0, 1), X(1, 1), lanes);
+    Mul(X(0, 1), raw, X(1, 1), lanes);
     Mul(X(1, 0), X(1, 0), X(1, 1), lanes);
     PipeBarrier<PIPE_V>();
     Muls(X(0, 1), X(0, 1), -1.0f, lanes);
     PipeBarrier<PIPE_V>();
+    Mul(tmp, L(0, 1), X(1, 1), lanes);
+    PipeBarrier<PIPE_V>();
+    Mul(tmp, tmp, X(0, 0), lanes);
+    PipeBarrier<PIPE_V>();
+    Muls(tmp, tmp, -1.0f, lanes);
+    PipeBarrier<PIPE_V>();
+    SelectSafeOffDiagFallback(X(0, 1), raw, tmp, mask, lanes);
+    CompareScalar(mask, raw, 0x1p-126f, CMPMODE::LT, lanes);
+    PipeBarrier<PIPE_V>();
+    Select(raw[lanes], mask, tmp[2 * lanes], X(0, 1), SELMODE::VSEL_TENSOR_TENSOR_MODE, lanes);
+    PipeBarrier<PIPE_V>();
+    CompareScalar(mask, L(0, 1), 0.0f, CMPMODE::NE, lanes);
+    PipeBarrier<PIPE_V>();
+    Select(X(0, 1), mask, raw[lanes], X(0, 1), SELMODE::VSEL_TENSOR_TENSOR_MODE, lanes);
+    PipeBarrier<PIPE_V>();
+    CompareScalar(mask, L(1, 0), 0.0f, CMPMODE::NE, lanes);
+    PipeBarrier<PIPE_V>();
     Mul(tmp, X(0, 1), L(1, 0), lanes);
     PipeBarrier<PIPE_V>();
-    Sub(X(0, 0), X(0, 0), tmp, lanes);
+    Sub(raw, X(0, 0), tmp, lanes);
+    PipeBarrier<PIPE_V>();
+    Select(X(0, 0), mask, raw, X(0, 0), SELMODE::VSEL_TENSOR_TENSOR_MODE, lanes);
     PipeBarrier<PIPE_V>();
     CompareScalar(mask, piv, 2.0f, CMPMODE::EQ, lanes);
     PipeBarrier<PIPE_V>();
