@@ -101,6 +101,24 @@ __simt_callee__ inline void InvertTileColumn(__ubuf__ aclsolverFloatComplex* d, 
     }
 }
 
+// Diagonal reciprocal guard for tile inversion (issue #1766, aligns DivideByDiagonal
+// from cholesky_simt.cpp/cholesky_vector.cpp fixed by 2bca59e): a zero diagonal cannot
+// belong to a successful Cholesky factor, so return NaN instead of 1/0=Inf; prescale a
+// subnormal denominator (numerator is the constant 1 and needs no subnormal scaling)
+// before the division so FTZ cannot flush the quotient to zero or overflow it to Inf.
+__simt_callee__ inline float InverseDiagonalReciprocal(float diagonal)
+{
+    if (diagonal == 0.f)
+    {
+        return __builtin_nanf("");
+    }
+    if (fabsf(diagonal) < 0x1p-126f)
+    {
+        return 0x1p24f / (diagonal * 0x1p24f);
+    }
+    return 1.0f / diagonal;
+}
+
 template <int BLOCK>
 __simt_callee__ inline void LoadInverseDiagonal(const __gm__ aclsolverFloatComplex* a, int width, int lda, int offset,
                                                 bool upper, __ubuf__ aclsolverFloatComplex* d,
@@ -126,7 +144,7 @@ __simt_callee__ inline void LoadInverseDiagonal(const __gm__ aclsolverFloatCompl
     for (int j = 0; j < BLOCK / WARP_SIZE; ++j)
     {
         int r = lane + j * WARP_SIZE;
-        inverseDiagonal[j] = r < width ? 1.0f / d[r * diagonalStride + r].real : 0;
+        inverseDiagonal[j] = r < width ? InverseDiagonalReciprocal(d[r * diagonalStride + r].real) : 0;
     }
 }
 
@@ -143,8 +161,9 @@ __simt_vf__ __aicore__ __launch_bounds__(INVERSE_THREADS) void InvertTilesVF(
     int panels = (n + block - 1) / block;
     int rhsPad = (nrhs + CUBE_ALIGNMENT - 1) / CUBE_ALIGNMENT * CUBE_ALIGNMENT;
     int capacity = (n + CUBE_ALIGNMENT - 1) / CUBE_ALIGNMENT * CUBE_ALIGNMENT;
-    int64_t nativeCount = (static_cast<int64_t>(NATIVE_RHS_ROWS) + static_cast<int64_t>(COMPLEX_COMPONENTS) * capacity) *
-                          static_cast<int64_t>(rhsPad) * batch;
+    int64_t nativeCount =
+        (static_cast<int64_t>(NATIVE_RHS_ROWS) + static_cast<int64_t>(COMPLEX_COMPONENTS) * capacity) *
+        static_cast<int64_t>(rhsPad) * batch;
     auto inverse = reinterpret_cast<__gm__ aclsolverFloatComplex*>(work) + nativeCount;
     int64_t tiles = static_cast<int64_t>(batch) * panels;
     int group = blockIdx.x % groups, warp = threadIdx.x / WARP_SIZE;
