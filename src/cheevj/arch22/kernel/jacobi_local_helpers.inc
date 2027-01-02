@@ -145,10 +145,11 @@
         const float a11 = GetInputComplex(inputLocal, 1, 1, n).real;
         Complex32 upper01 =
             lower ? ComplexConj(GetInputComplex(inputLocal, 1, 0, n)) : GetInputComplex(inputLocal, 0, 1, n);
-        // 缩放幅值口径（issue #1531）：absB 用先除后平方的 ComputeComplexMagnitude，
-        // 阈值比较等价改写为 absB² ≤ CHEEVJ_MIN_PIVOT（原 absB2 = absB²，未缩放直算会上溢）
+        // 绝对线性幅值阈值（CHEEVJ_MIN_PIVOT = 1.0e-20f），与 jacobi_local_iteration.inc:63、
+        // jacobi_large_impl_part2.inc:99 及 cheevj_stage_block_jacobi16.hpp:152 对齐，
+        // 仅适用于非对角量级 > 1e-20f 的矩阵。
         const float absB = ComputeComplexMagnitude(upper01.real, upper01.imag);
-        if (absB * absB <= CHEEVJ_MIN_PIVOT)
+        if (absB <= CHEEVJ_MIN_PIVOT)
         {
             SolveTinyDiagonal(outLocal, wLocal, n, computeVectors, a00, a11);
             return;
