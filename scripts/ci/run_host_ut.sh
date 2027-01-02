@@ -64,7 +64,7 @@ if [ "${SKIP_INSTALL}" != ON ]; then
             || echo "[WARN] LAPACK is unavailable; the framework self-check will be skipped"
     fi
 fi
-"${PYTHON_BIN}" -c 'import pytest' >/dev/null
+env -u LD_LIBRARY_PATH "${PYTHON_BIN}" -c 'import pytest' >/dev/null
 
 # Use CANN's packaged makeself when available; no unverified download is needed.
 if [ -z "${SOLVER_MAKESELF_PATH:-}" ] && [ -n "${ASCEND_HOME_PATH:-}" ]; then

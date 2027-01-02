@@ -43,6 +43,7 @@ def test_host_ut_uses_caller_interpreter(tmp_path, status):
     python = tmp_path / "local python"
     python.write_bytes(
         b'#!/bin/sh\necho "$*" >> "$0.log"\n'
+        b'[ -z "${LD_LIBRARY_PATH+x}" ] || exit 31\n'
         b'if [ "$1" = "-m" ] && [ "$2" = pytest ]; then exit "$TEST_STATUS"; fi\n'
     )
     python.chmod(0o755)
@@ -61,6 +62,7 @@ def test_host_ut_uses_caller_interpreter(tmp_path, status):
             PYTHON="./local python",
             TEST_STATUS=str(status),
             UT_TIMEOUT_SECONDS="10",
+            LD_LIBRARY_PATH="sdk/lib",
         ),
         capture_output=True,
         text=True,
