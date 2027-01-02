@@ -78,6 +78,24 @@ def test_mkdir_failure_exits_nonzero_without_output(tmp_path):
     assert not out.exists()
 
 
+def test_accepts_compiler_version_bom(tmp_path, monkeypatch):
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    sdk = tmp_path / "sdk"
+    compiler = sdk / "compiler"
+    compiler.mkdir(parents=True)
+    metadata = compiler / "version.info"
+    metadata.write_bytes(b"\xef\xbb\xbfVersion=8.5\r\n")
+    out = tmp_path / "out"
+    run = _run([str(sdk), str(out), "9.0"], tmp_path)
+    assert run.returncode == 0, run.stderr
+    generated = out / "version.info"
+    expected = "Version=9.0\ncustom_opp_compiler_version=8.5\n"
+    assert generated.read_text() == expected
+    metadata.write_bytes(b"\xef\xbb\xbfVersion=8.5\nVersion=8.6\n")
+    assert _run([str(sdk), str(out), "9.1"], tmp_path).returncode != 0
+    assert generated.read_text() == expected
+
+
 def test_write_failure_exits_nonzero_without_partial_output(tmp_path):
     # 输出目录可写但 version.info 本身不可写（预置同名目录）：echo 重定向失败须透传错误码
     # 而非像 #189 旧实现那样返回 0，让 CMake ALL 目标把缺失产物误判成功

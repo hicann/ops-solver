@@ -32,7 +32,9 @@ fi
 compiler_info="${ascend_install_dir}/compiler/version.info"
 compiler_version=
 if [ -f "${compiler_info}" ]; then
-  if ! compiler_version=$(awk '
+  bom=$(printf '\357\273\277')
+  if ! compiler_version=$(LC_ALL=C awk -v bom="${bom}" '
+    NR == 1 && index($0, bom) == 1 { $0 = substr($0, length(bom) + 1) }
     /^Version=/ {
       count++
       version = substr($0, length("Version=") + 1)
