@@ -336,14 +336,16 @@ __aicore__ inline void UpdateColumn(LocalTensor<float> dst, LocalTensor<float> c
             }
         }
     }
-    if (productMayBeSubnormal) {
-        for (int i = start; i < m; ++i) {
+    if (productMayBeSubnormal)
+    {
+        for (int i = k + 1; i < m; ++i)
+        {
             dst.SetValue(i, -coefficient * col.GetValue(i) + dst.GetValue(i));
         }
-    } else {
-        Axpy(dst[start], col[start], -coefficient, m - start);
+        return;
     }
-    Fence<HardEvent::S_V>();
+    Axpy(dst[start], col[start], -coefficient, m - start);
+    Fence<HardEvent::V_S>();
     for (int i = start; i <= k; ++i)
     {
         dst.SetValue(i, saved[i - start]);
